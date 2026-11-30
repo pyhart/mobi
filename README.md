@@ -174,15 +174,17 @@ The nice part is the blob is built with the exact same `toon_data` function. So 
 
 ## The web UI
 
-The terminal is fine, but a page is nicer, so there's a small web version with zero extra dependencies, just Node again.
+The terminal is fine, but a page is nicer, so there's a small web version with zero extra dependencies, just Node again. It's built like a stripped-down reader, not a dashboard: search, a grid of covers, a novel page, and a read button.
 
 ```bash
 npm run web
 ```
 
-It prints an address like `http://localhost:8787`. Open that in any browser and you get the whole thing: sign in, search a novel by name, pick it, and watch the pages read in live with the timing counting up as it goes. Groups, profile and your token are in the sidebar. The look is borrowed from a Frappe-style admin panel, light and neutral, and it reflows down to a phone screen with a hamburger menu, so the same page works on a laptop or a phone.
+It prints an address like `http://localhost:8787`. Open that in any browser and you sign in once, then search a novel by name. Results come back as a grid of cover tiles with their page counts, and tapping one opens the novel page: cover, author, how many pages, how many reads, and the description. From there you read.
 
-The server is just `web/server.js` wrapping the same functions the CLI uses, and `web/public` is plain HTML, CSS and one JS file. No build step, nothing to compile, which is the point: it has to start anywhere Node runs.
+Reading has two modes, and the one that matters is the default. In **Turbo** mode the page loads no images and no text at all. It just fires the read requests as fast as the server allows and counts them, with a progress bar and three numbers: pages done, pages per second, and seconds elapsed. That's the whole point of it, the reading counts without dragging a single picture over the wire, which is both faster and sidesteps pulling down anything licensed. **Normal** mode is the toggle in Settings for when you'd rather it walk the pages one at a time with Prev and Next. The mode switch, the workspace name (the title in the corner is yours to rename), and your access_token all live in Settings.
+
+The icons are my own signature set, inlined so they take the page's colour, and the layout reflows down to a phone screen. The server is just `web/server.js` wrapping the same functions the CLI uses, and `web/public` is plain HTML, CSS and one JS file. No build step, nothing to compile, which is the point: it has to start anywhere Node runs.
 
 ## Running it on different devices
 
