@@ -2,6 +2,7 @@ const readline = require("node:readline");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { login } = require("./login");
+const { searchNovels, printResults } = require("./search");
 const { getToken, sessionInfo, saveToken, clearToken } = require("./session");
 
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -43,13 +44,23 @@ async function signedOutMenu() {
 }
 
 async function readFlow(token) {
-  const ep = await ask("Episode id to start from: ");
-  if (!ep) return;
-  const pages = (await ask("How many pages (default 5): ")) || "5";
-  const delay = (await ask("Seconds per page (default 15): ")) || "15";
+  const word = await ask("Search a novel by name: ");
+  if (!word) return;
+  console.log("searching...");
+  const rows = await searchNovels(word);
+  if (!rows.length) { console.log("no results."); return; }
+  console.log("");
+  printResults(rows);
+  const pick = Number(await ask("\nPick a number: "));
+  const novel = rows[pick - 1];
+  if (!novel) { console.log("nothing picked."); return; }
+  if (!novel.firstEpisodeId) { console.log("couldn't find its first episode."); return; }
+  console.log(`\n"${novel.title}" has ${novel.episodes} pages.`);
+  const pages = (await ask(`How many to read (default ${novel.episodes || 5}): `)) || String(novel.episodes || 5);
+  const delay = (await ask("Seconds per page (default 0 for max speed): ")) || "0";
   const loop = (await ask("Repeat how many times (default 1): ")) || "1";
   const count = (await ask("Also mark them as read? (y/N): ")).toLowerCase() === "y";
-  const args = [ep, "--pages", pages, "--delay", delay, "--loop", loop];
+  const args = [String(novel.firstEpisodeId), "--pages", pages, "--delay", delay, "--loop", loop, "--force"];
   if (count) args.push("--count");
   run("read.js", args, token);
 }
@@ -59,7 +70,7 @@ async function signedInMenu() {
   console.log(`\nSigned in${info && info.email ? " as " + info.email : ""}. What next?`);
   console.log("  1) My profile");
   console.log("  2) Groups (list, join, chat)");
-  console.log("  3) Read pages");
+  console.log("  3) Search a novel and read it");
   console.log("  4) Show my access_token");
   console.log("  5) Log out");
   console.log("  6) Quit");

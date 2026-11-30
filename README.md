@@ -134,20 +134,32 @@ The two write calls are plain form bodies, nothing hidden:
 
 A group id looks like `gc_149375`. The interactive mode has a search box and checkboxes, and it won't let you bulk-join more than ten at a time, because that's where "useful" turns into "spammer".
 
-## Reading pages
+## Search and read
 
-`src/read.js` replays the novel-reading request. Opening one page is `GET /api/fictions/content` with `id=<episode_id>&prefetch=1`. The response hands you the next episode's id under `next.id`, so you just feed that back in and walk forward page by page.
+Nobody knows episode ids by heart, so you search. `src/search.js` hits `POST /api/v2/mangatoon-api/search/list` with `word`, `type=0`, `page`, and the results carry everything you need: the title, `open_episodes_count` (how many pages), and `first_episode` (where to start).
 
 ```bash
-node src/read.js 884700 --dry                   # print the signed requests, send nothing
-node src/read.js 884700 --pages 5 --delay 15     # read 5 pages, 15s each
-node src/read.js 884700 --pages 5 --delay 15 --loop 2   # the same run twice
-node src/read.js 884700 --pages 10 --delay 20 --count   # also tell the server you read them
+node src/search.js sword art online
 ```
 
-The first number is the episode id. It prints how long each request took and estimates 100 pages for you, because that was the whole question: how fast can you "read" a book if you're just making the requests. On my connection one page fetch is about 300ms, so 100 of them is roughly half a minute of network, plus whatever `--delay` you add to look human.
+```
+Results for "sword art online":
+  1) Sword Art Online  (11 pages, 6044 reads, completed)  id=517679
+  4) Sword Art Online  (7 pages, 2194 reads, completed)  id=949053
+  6) Sword Art Online  (31 pages, 40231 reads, completed)  id=426250
+```
 
-It has guards baked in after I once fat-fingered a flag and fired it in a tight loop: real runs refuse a delay under 5 seconds, refuse an endless loop, and refuse more than 60 requests at once unless you pass `--force`. `--dry` has no guards because it sends nothing, so that's the one to demo with.
+In `npm start` this is option 3: you type a name, pick a number, it tells you the page count, and then reads it. Under the hood the reader is `src/read.js`. One page is `GET /api/fictions/content` with `id=<episode_id>&prefetch=1`, and the response hands you the next episode under `next.id`, so it walks the book page by page.
+
+```bash
+node src/read.js 333589 --dry                    # print the signed requests, send nothing
+node src/read.js 333589 --pages 5 --delay 15      # read 5 pages, 15s each
+node src/read.js 333589 --pages 100 --same --force # hammer one page 100 times, for timing
+```
+
+How fast is it? That was the whole question. A single page fetch is around 120ms on my line, and 100 requests back to back came in at 11.75 seconds. So "reading" a hundred pages, if all you do is make the calls, is about twelve seconds of network plus whatever `--delay` you add to look human. Walking real consecutive episodes is a touch slower because the server throws the odd 500 if you go too fast, so the reader spaces walked pages out a little and retries.
+
+It has guards baked in after I once fat-fingered a flag and fired it in a tight loop: real runs refuse a delay under 5 seconds, refuse an endless loop, and refuse more than 60 requests at once unless you pass `--force`. `--dry` sends nothing, so that's the safe one.
 
 ## Making it count as read
 
@@ -158,7 +170,7 @@ The nice part is the blob is built with the exact same `toon_data` function. So 
 - `POST /api/track/read` with `content_id` and `episode_id`
 - `POST /api/v2/mangatoon-api/event/readingDuration` with `duration`
 
-`src/track.js` does both, and `read.js --count` fires `track/read` after each page. The honest finding here: the server takes your word for it. Nothing proves you read anything, you just name the episode and it counts, which is the kind of client-trusts-itself gap worth writing down.
+`src/track.js` does both, and `read.js --count` fires `track/read` after each page. Fair warning, on my own account `track/read` still comes back `permission denied`, so the body format is right (the server decrypts it and answers) but it wants something more about the session than I've pinned down yet. The reading itself works regardless. The point worth writing down is the shape of it: the client just names an episode and asks the server to count it, which is exactly the kind of trust boundary worth poking at.
 
 ## Files
 
@@ -173,6 +185,7 @@ The nice part is the blob is built with the exact same `toon_data` function. So 
 | `src/register.js` | the same two steps as plain CLI arguments, if you want to script it |
 | `src/verify.js` | quick check that the signing is working |
 | `src/profile.js` | read and edit your own profile |
+| `src/search.js` | search novels by name, returns titles, page counts and a start episode |
 | `src/groups.js` | list the ranking, join groups, send messages |
 | `src/read.js` | replay the read-a-page request, with count, delay and loop |
 | `src/track.js` | the encrypted calls that make a page count as read |

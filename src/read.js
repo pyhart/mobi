@@ -93,8 +93,8 @@ async function onePass(startEpisode, opts, passNo) {
       }
     }
     if (p < opts.pages) {
-      process.stdout.write(`     …reading for ${opts.delay}s\n`);
-      await sleep(opts.delay * 1000);
+      const ms = !opts.same && opts.delay === 0 ? 400 : opts.delay * 1000;
+      if (ms) await sleep(ms);
     }
   }
 }
