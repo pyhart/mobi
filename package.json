@@ -1,15 +1,15 @@
 {
   "name": "mobi",
   "version": "1.0.0",
-  "description": "Reproducing a mobile app's RSA request-signing (toon_data) from scratch — talk to the API straight from the terminal.",
+  "description": "A small terminal CLI for MangaToon's signed API: sign in, register, profile, groups and reading.",
   "type": "commonjs",
   "engines": { "node": ">=18" },
-  "bin": { "mobi": "src/account.js" },
+  "bin": { "mobi": "src/index.js" },
   "scripts": {
-    "start": "node src/account.js",
-    "verify": "node src/verify.js",
-    "send": "node src/register.js send",
-    "register": "node src/register.js register"
+    "start": "node src/index.js",
+    "login": "node src/login.js",
+    "register": "node src/account.js",
+    "verify": "node src/verify.js"
   },
   "license": "MIT"
 }

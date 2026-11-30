@@ -15,25 +15,38 @@ Just [Node.js](https://nodejs.org) 18+. No `npm install`, no dependencies, nothi
 ```bash
 git clone https://github.com/pyhart/mobi.git
 cd mobi
-node src/account.js
+npm start
 ```
 
-It asks you three things and does the rest:
+`npm start` opens a menu. If you're not signed in yet it asks the obvious thing first:
 
 ```
-Email: you@example.com
-> sending verification code ...
-  done, check your inbox for a code.
+=== mobi: MangaToon from the terminal ===
 
-Code from email: 1234
-Password to set: yourpass123
-
-> creating account ...
-  ✓ account created
-  access_token: 0a1b2c3d4e5f67890a1b2c3d4e5f6789ab
+Not signed in. What do you want to do?
+  1) Sign in
+  2) Register a new account
+  3) Paste an access_token I already have
+  4) Quit
 ```
 
-That token is a real logged-in session. If you'd rather not make an account and just confirm the signing is correct, run `node src/verify.js`, it hits a harmless endpoint and prints `200` if everything lines up.
+Pick **Sign in** and type your email and password. That hits `POST /api/users/loginEmail` with `mail`, `password`, `type=2`, and the server hands back an `access_token`. The token is saved to a local `.mt-session.json` (gitignored) so next time it skips straight past the login. **Register** runs the old account creator, and **Paste a token** is there if you already grabbed one from a capture.
+
+Once you're signed in the menu changes to the actions:
+
+```
+Signed in as you@example.com. What next?
+  1) My profile
+  2) Groups (list, join, chat)
+  3) Read pages
+  4) Show my access_token
+  5) Log out
+  6) Quit
+```
+
+Everything from here runs against your own account. Option 4 prints the token (that's the "where do I find my token" answer), and Log out just deletes the saved session.
+
+If you only want to confirm the signing math works without signing in, `npm run verify` hits a harmless endpoint and prints `200`.
 
 ## How it works
 
@@ -151,9 +164,12 @@ The nice part is the blob is built with the exact same `toon_data` function. So 
 
 | File | What it does |
 |---|---|
+| `src/index.js` | the menu you get from `npm start`, ties everything together |
 | `src/sign.js` | builds `toon_data` (RSA, base64, shift) and holds the public key |
 | `src/mt.js` | assembles the params, computes the `md5` sign, sends the request |
-| `src/account.js` | the one-command account creator with prompts |
+| `src/login.js` | sign in with email and password, `POST /api/users/loginEmail` |
+| `src/session.js` | saves and loads your token in `.mt-session.json` |
+| `src/account.js` | the account creator with prompts (register) |
 | `src/register.js` | the same two steps as plain CLI arguments, if you want to script it |
 | `src/verify.js` | quick check that the signing is working |
 | `src/profile.js` | read and edit your own profile |
