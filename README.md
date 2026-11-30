@@ -1,10 +1,10 @@
 # mobi
 
-A small command-line tool that creates a MangaToon account without ever opening the app.
+A small command-line toolkit for MangaToon's API, straight from the terminal. It started as an account creator and grew into a few more pieces once the signing was solved.
 
-MangaToon signs every API call, so you can't just point `curl` at their server and expect anything back. I spent a night taking that signing apart and rebuilding it in plain Node. This repo is what came out of it: run one command, type an email, and you get a working account from the terminal.
+MangaToon signs every API call, so you can't just point `curl` at their server and expect anything back. I spent a night taking that signing apart and rebuilding it in plain Node. Once that worked, the same two files could talk to any endpoint, so I kept going: read your own profile, list the group ranking, join a group, send a message, and replay the novel-reading request.
 
-Everything here is the app side, the key and the math that ship inside the APK. There's nothing personal in this repo.
+Everything here is the app side, the key and the math that ship inside the APK. There's nothing personal in this repo. It's for learning on your own account, not for spamming anyone.
 
 ## What you need
 
@@ -92,6 +92,61 @@ If you open `src/mt.js` you'll see fields like `_model`, `_brand`, `_v`, `_langu
 
 You don't need to change any of it. I filled it with a generic "Google Pixel 6" and left it. The thing I actually learned here is that the server never checks whether the device is real, it only checks the signature. So fake device info works exactly as well as real info, which is why this script needs nothing from any actual phone. If you ever want to spoof a specific device, every field reads from an environment variable, but for just making an account you can ignore all of it.
 
+## Once signing worked, the rest fell out
+
+The account creator was the hard part. After that every other screen in the app is just another signed call, so I watched my own traffic for an afternoon and copied the interesting ones into small scripts. Each one needs your own `access_token` in `MT_TOKEN` (the same token `account.js` prints):
+
+```bash
+export MT_TOKEN=your_token_here      # on PowerShell: $env:MT_TOKEN = "..."
+node src/profile.js get
+```
+
+`src/profile.js` reads and edits your own profile: `get`, `name "New Name"`, `gender 1`, `avatar pic.png`. Nothing fancy, it just shows the signed call works for account stuff too.
+
+## Groups
+
+`src/groups.js` is the group side. It reads the ranking, lets you pick some, joins them, and opens a chat.
+
+```bash
+node src/groups.js list                       # print the ranked groups
+node src/groups.js join gc_149375 gc_258378   # join one or more by id
+node src/groups.js send gc_258378 hi          # send one message
+node src/groups.js                            # interactive: search, tick, join, then chat
+```
+
+The two write calls are plain form bodies, nothing hidden:
+
+- join a group is `POST /api/feeds/join` with `conversation_id=gc_149375&remarks=`
+- send a message is `POST /api/feeds/sendMessage` with `conversation_id=gc_258378&type=2&title=hi`. A text message is `type=2` and the text goes in `title`, which surprised me, but that's what the app sends.
+
+A group id looks like `gc_149375`. The interactive mode has a search box and checkboxes, and it won't let you bulk-join more than ten at a time, because that's where "useful" turns into "spammer".
+
+## Reading pages
+
+`src/read.js` replays the novel-reading request. Opening one page is `GET /api/fictions/content` with `id=<episode_id>&prefetch=1`. The response hands you the next episode's id under `next.id`, so you just feed that back in and walk forward page by page.
+
+```bash
+node src/read.js 884700 --dry                   # print the signed requests, send nothing
+node src/read.js 884700 --pages 5 --delay 15     # read 5 pages, 15s each
+node src/read.js 884700 --pages 5 --delay 15 --loop 2   # the same run twice
+node src/read.js 884700 --pages 10 --delay 20 --count   # also tell the server you read them
+```
+
+The first number is the episode id. It prints how long each request took and estimates 100 pages for you, because that was the whole question: how fast can you "read" a book if you're just making the requests. On my connection one page fetch is about 300ms, so 100 of them is roughly half a minute of network, plus whatever `--delay` you add to look human.
+
+It has guards baked in after I once fat-fingered a flag and fired it in a tight loop: real runs refuse a delay under 5 seconds, refuse an endless loop, and refuse more than 60 requests at once unless you pass `--force`. `--dry` has no guards because it sends nothing, so that's the one to demo with.
+
+## Making it count as read
+
+Fetching the page is one thing. Making MangaToon count it toward your reading tasks is two more calls, and these ones are different: the body is encrypted, not plain form. You see `X-Encryption: on` on the request and a body that's just `s=<time>&data=<blob>`.
+
+The nice part is the blob is built with the exact same `toon_data` function. So `data` is just `toon_data(json_of_your_params, time)`, and the params are small:
+
+- `POST /api/track/read` with `content_id` and `episode_id`
+- `POST /api/v2/mangatoon-api/event/readingDuration` with `duration`
+
+`src/track.js` does both, and `read.js --count` fires `track/read` after each page. The honest finding here: the server takes your word for it. Nothing proves you read anything, you just name the episode and it counts, which is the kind of client-trusts-itself gap worth writing down.
+
 ## Files
 
 | File | What it does |
@@ -101,6 +156,10 @@ You don't need to change any of it. I filled it with a generic "Google Pixel 6" 
 | `src/account.js` | the one-command account creator with prompts |
 | `src/register.js` | the same two steps as plain CLI arguments, if you want to script it |
 | `src/verify.js` | quick check that the signing is working |
+| `src/profile.js` | read and edit your own profile |
+| `src/groups.js` | list the ranking, join groups, send messages |
+| `src/read.js` | replay the read-a-page request, with count, delay and loop |
+| `src/track.js` | the encrypted calls that make a page count as read |
 
 ## Note
 

@@ -1,12 +1,14 @@
 # MangaToon API notes
 
-Notes on how MangaToon's API works, from reading the decompiled app and my own captured traffic. I didn't hit their servers to write this. Where I couldn't read a field cleanly out of the obfuscated code, I say so instead of guessing.
+Notes on how MangaToon's API works, from reading the decompiled app and my own captured traffic. Where a field is marked confirmed, I saw it in my own capture or read it straight out of the code. Where I couldn't read something cleanly, I say so instead of guessing.
 
-Only the profile part is actual runnable code (`src/profile.js`), because it only touches my own account. The rest is notes on how the endpoints work, not a tool.
+A few of these are now runnable scripts (`profile.js`, `groups.js`, `read.js`, `track.js`), because once the signing worked the endpoints were easy to drive. The rest are still just notes.
 
 ## The basics
 
 Host is `https://sg.mangatoon.mobi`. Every call is signed the way the main README explains (`toon_data` + `sign`). For anything tied to your account, the app adds your access token as `_token` inside the signed data.
+
+One thing worth knowing: for a POST, the action fields are usually in a plain form body, not hidden inside `toon_data`. The URL carries the device params and the signature, the body carries what you're actually doing. So joining a group or sending a message is readable in the capture. The only exception I hit is the tracking calls, which encrypt the body too (see the Tracking section).
 
 ## Profile (runnable, own account)
 
@@ -20,35 +22,65 @@ Host is `https://sg.mangatoon.mobi`. Every call is signed the way the main READM
 
 Changing your avatar is two steps. Upload the file to `uploadImage`, it gives back an `image_url`, then send that url to `users/update`. Name and gender are single fields sent to `users/update`. That endpoint just takes whatever fields you pass it.
 
-## Messaging (notes only)
+## Messaging and groups (runnable)
 
-Everything is under `/api/feeds/`. It works as a sync model: you pull new messages with a cursor (`min_id` plus `limit`).
+Chat lives under `/api/feeds/`. It's a sync model: you pull with a cursor, and the live delivery rides a websocket (see Real time).
 
 | What | Method | Endpoint | Fields |
 |---|---|---|---|
 | List conversations | POST | `/api/feeds/syncConversation` | cursor |
-| Pull messages | GET | `/api/feeds/syncMessage` | `conversation_id`, `min_id`, `limit` (partial) |
-| Send a message | POST | `/api/feeds/syncMessage` | content and type, built through an internal map I couldn't read cleanly |
+| Pull messages | POST | `/api/feeds/syncMessage` | `limit`, `days` to pull; `conversation_id`, `min_id` for one chat |
+| Send a message | POST | `/api/feeds/sendMessage` | `conversation_id`, `type`, `title` (confirmed) |
 | Conversation info | GET | `/api/feeds/getConversationInfo` | `conversation_id` |
-| Mark as read | POST | `/api/feeds/markRead` | `conversation_id` |
-| Retract a message | POST | `/api/feeds/retractMessage` | message id |
-| Ask to join | POST | `/api/feeds/conversationApply` | `conversation_id` |
-
-Sent messages ride inside the signed `toon_data`, which is why they show up in the capture as a plain `POST /api/feeds/syncMessage` with no readable body.
-
-## Groups (notes only)
-
-Group chats use the same `/api/feeds/` calls with group versions. Community topics are under `/api/v2/community/`.
-
-| What | Method | Endpoint | Fields |
-|---|---|---|---|
-| Group info | GET | `/api/feeds/getGroupChatInfo` | `conversation_id` |
 | Member list | GET | `/api/feeds/getParticipants` | `conversation_id` |
-| Invite someone | POST | `/api/feeds/invite` | `conversation_id`, user id |
-| Remove someone | POST | `/api/feeds/remove` | `conversation_id`, user id |
-| Make admin | POST | `/api/feeds/setAdmin` | `conversation_id`, user id |
-| Leave | POST | `/api/feeds/quit` | `conversation_id` |
-| Topic list | GET | `/api/v2/community/category/categoryTopicList` | category id |
+| Mark as read | POST | `/api/feeds/markRead` | `conversation_id` |
+| Join a group | POST | `/api/feeds/join` | `conversation_id`, `remarks` (confirmed) |
+| Group ranking | GET | `/api/groupChat/groupChatRank` | none, returns the ranked list |
+
+Two confirmed from my own capture:
+
+- Sending a text message is `POST /api/feeds/sendMessage` with `conversation_id=gc_258378&type=2&title=hi`. A plain text message is `type=2` and the text goes in `title`. Other types are for images and stickers, which I didn't capture.
+- Joining is `POST /api/feeds/join` with `conversation_id=gc_149375&remarks=`. A group id has the shape `gc_149375`.
+
+The ranking response is a clean list. Each entry looks like:
+
+```json
+{ "index": 1, "group_id": "gc_258378", "name": "...", "chat_user_count": "300",
+  "is_full": false, "is_joined": false }
+```
+
+so you get the id, the name, how many members, and whether you're already in it. `groups.js` reads this, lets you pick, and joins.
+
+## Reading a novel (runnable)
+
+Opening one page is `GET /api/fictions/content` with `id=<episode_id>` and `prefetch=1` (confirmed from the code, `module/basereader/repository/q0.java`). The `id` is the episode id, the same value the response calls `episode_id`. There is no `content_id` in the request.
+
+The response gives you everything to keep going:
+
+```json
+{ "status": "success", "data": "http://en-f-pic.mangatoon.mobi/949053/14412519/T.bin",
+  "content_id": 949053, "episode_id": 884700, "content_title": "Sword Art Online",
+  "is_end": 1, "next": { "id": 884815, "title": "Episode 2", "weight": 2, "is_fee": false } }
+```
+
+`data` is a url to the page text, which is itself an encrypted `.bin`. `next.id` is the following episode, so you walk a book by feeding `next.id` back in as the next `id`. Note `is_end` means the series is finished publishing, not "last page", so don't stop on it, stop when there's no `next`. `read.js` does the walk and times it.
+
+## Making a page count as read (runnable)
+
+Fetching the page doesn't credit it to your reading tasks. Two more calls do, and these encrypt the body. The request carries the header `X-Encryption: on` and the body is just:
+
+```
+s=<unix seconds>&data=<blob>
+```
+
+The `data` blob is built with the same `toon_data` function, keyed on `s`. In other words `data = toon_data(json_of_the_params, s)`, confirmed in `common/utils/t.java` where it calls the same `m.b(time, json)` the signing uses. The inner params are small:
+
+| What | Method | Endpoint | Inner fields |
+|---|---|---|---|
+| Count a read | POST | `/api/track/read` | `content_id`, `episode_id`, `read_token` (optional) |
+| Report reading time | POST | `/api/v2/mangatoon-api/event/readingDuration` | `duration` |
+
+`track.js` builds the encrypted body and `read.js --count` fires `track/read` after each page. The takeaway for a writeup: the server trusts the client here. You name an episode and it counts, no proof you read anything.
 
 ## Gifting (notes only)
 
@@ -67,6 +99,6 @@ Live chat and gift events come over a websocket at `wss://ws-edge00X.itoon.org`.
 
 ## Using this
 
-The profile code is yours to run on your own account. Set `MT_TOKEN` to your token and run `node src/profile.js get` to start.
+Set `MT_TOKEN` to your own token and the runnable scripts work on your own account: `profile.js`, `groups.js`, `read.js`, `track.js`. Start with `node src/profile.js get` to check the token.
 
-Everything else is just notes on how the endpoints are shaped. If you ever need the exact fields for sending a message, capture one real send from your own chat in HTTP Toolkit. That's faster than digging through the obfuscated code.
+Everything marked notes only is just the shape of the endpoint. If you need the exact fields for one of those, capture it once from your own session in HTTP Toolkit, that's faster than digging through the obfuscated code.
