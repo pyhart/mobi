@@ -7,6 +7,7 @@
   "bin": { "mobi": "src/index.js" },
   "scripts": {
     "start": "node src/index.js",
+    "web": "node web/server.js",
     "login": "node src/login.js",
     "register": "node src/account.js",
     "verify": "node src/verify.js"

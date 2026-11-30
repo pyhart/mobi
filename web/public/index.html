@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>mobi</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+
+<div id="auth" class="auth hidden">
+  <div class="auth-card">
+    <div class="brand"><span class="dot"></span> mobi</div>
+    <p class="muted">MangaToon, from anywhere.</p>
+    <div class="tabs">
+      <button class="tab active" data-authtab="signin">Sign in</button>
+      <button class="tab" data-authtab="token">Use a token</button>
+    </div>
+    <form id="signin-form" class="authform">
+      <label>Email<input type="email" id="email" autocomplete="username" required /></label>
+      <label>Password<input type="password" id="password" autocomplete="current-password" required /></label>
+      <button class="btn primary" type="submit">Sign in</button>
+    </form>
+    <form id="token-form" class="authform hidden">
+      <label>Access token<input type="text" id="token" placeholder="paste your access_token" required /></label>
+      <button class="btn primary" type="submit">Save token</button>
+    </form>
+    <p id="auth-msg" class="msg"></p>
+  </div>
+</div>
+
+<div id="app" class="shell hidden">
+  <aside id="sidebar" class="sidebar">
+    <div class="brand"><span class="dot"></span> mobi</div>
+    <nav>
+      <button class="navitem active" data-view="novels"><span>Novels</span></button>
+      <button class="navitem" data-view="groups"><span>Groups</span></button>
+      <button class="navitem" data-view="profile"><span>Profile</span></button>
+      <button class="navitem" data-view="settings"><span>Settings</span></button>
+    </nav>
+    <button id="logout" class="navitem logout">Log out</button>
+  </aside>
+  <div id="scrim" class="scrim"></div>
+
+  <main class="main">
+    <header class="topbar">
+      <button id="menu-btn" class="icon-btn" aria-label="Menu">☰</button>
+      <button id="back-btn" class="icon-btn hidden" aria-label="Back">←</button>
+      <h1 id="view-title">Novels</h1>
+      <span id="who" class="who"></span>
+    </header>
+
+    <section id="view-novels" class="view">
+      <div class="searchbar">
+        <input id="q" placeholder="Search a novel by name..." />
+        <button id="search-btn" class="btn primary">Search</button>
+      </div>
+      <div id="results" class="cards"></div>
+    </section>
+
+    <section id="view-reader" class="view hidden">
+      <div class="reader-head">
+        <h2 id="reader-title"></h2>
+        <p id="reader-sub" class="muted"></p>
+      </div>
+      <div class="controls">
+        <label>Pages<input type="number" id="r-pages" min="1" value="10" /></label>
+        <label>Delay s<input type="number" id="r-delay" min="0" value="0" /></label>
+        <label class="check"><input type="checkbox" id="r-same" /> Re-read same page</label>
+        <label class="check"><input type="checkbox" id="r-count" /> Mark as read</label>
+        <button id="read-btn" class="btn primary">Start reading</button>
+        <button id="stop-btn" class="btn ghost hidden">Stop</button>
+      </div>
+      <div class="stats">
+        <div class="stat"><span id="s-done">0</span><label>pages</label></div>
+        <div class="stat"><span id="s-ok">0</span><label>ok</label></div>
+        <div class="stat"><span id="s-fail">0</span><label>failed</label></div>
+        <div class="stat"><span id="s-avg">0</span><label>ms/page</label></div>
+        <div class="stat"><span id="s-100">0</span><label>s / 100</label></div>
+      </div>
+      <div id="log" class="log"></div>
+    </section>
+
+    <section id="view-groups" class="view hidden">
+      <div id="groups" class="cards"></div>
+    </section>
+
+    <section id="view-profile" class="view hidden">
+      <pre id="profile" class="profile"></pre>
+    </section>
+
+    <section id="view-settings" class="view hidden">
+      <div class="panel">
+        <h3>Your access token</h3>
+        <p class="muted">This is the key to your session. It stays on this device.</p>
+        <div class="tokenbox"><code id="tok"></code><button id="copy-tok" class="btn small">Copy</button></div>
+      </div>
+      <div class="panel">
+        <h3>Devices</h3>
+        <p class="muted">Run <code>npm run web</code> and open the printed address. On Android, install Termux, then Node, then the same command. Full guide is in the README.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/app.js"></script>
+</body>
+</html>

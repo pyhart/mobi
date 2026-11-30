@@ -172,6 +172,43 @@ The nice part is the blob is built with the exact same `toon_data` function. So 
 
 `src/track.js` does both, and `read.js --count` fires `track/read` after each page. Fair warning, on my own account `track/read` still comes back `permission denied`, so the body format is right (the server decrypts it and answers) but it wants something more about the session than I've pinned down yet. The reading itself works regardless. The point worth writing down is the shape of it: the client just names an episode and asks the server to count it, which is exactly the kind of trust boundary worth poking at.
 
+## The web UI
+
+The terminal is fine, but a page is nicer, so there's a small web version with zero extra dependencies, just Node again.
+
+```bash
+npm run web
+```
+
+It prints an address like `http://localhost:8787`. Open that in any browser and you get the whole thing: sign in, search a novel by name, pick it, and watch the pages read in live with the timing counting up as it goes. Groups, profile and your token are in the sidebar. The look is borrowed from a Frappe-style admin panel, light and neutral, and it reflows down to a phone screen with a hamburger menu, so the same page works on a laptop or a phone.
+
+The server is just `web/server.js` wrapping the same functions the CLI uses, and `web/public` is plain HTML, CSS and one JS file. No build step, nothing to compile, which is the point: it has to start anywhere Node runs.
+
+## Running it on different devices
+
+Same two steps everywhere: have Node 18+, then `npm run web` and open the address.
+
+**Windows / macOS / Linux**
+
+```bash
+git clone https://github.com/pyhart/mobi.git
+cd mobi
+npm run web
+```
+Open `http://localhost:8787`.
+
+**Android, with Termux**
+
+```bash
+pkg update && pkg install nodejs git
+git clone https://github.com/pyhart/mobi.git
+cd mobi
+npm run web
+```
+Then open `http://localhost:8787` in your phone browser. To reach it from another device on the same wifi, set a port and use the phone's IP, for example `PORT=8787 npm run web` and then `http://<phone-ip>:8787`.
+
+The token is saved per device in `.mt-session.json`, so you sign in once on each.
+
 ## Files
 
 | File | What it does |
@@ -186,6 +223,8 @@ The nice part is the blob is built with the exact same `toon_data` function. So 
 | `src/verify.js` | quick check that the signing is working |
 | `src/profile.js` | read and edit your own profile |
 | `src/search.js` | search novels by name, returns titles, page counts and a start episode |
+| `web/server.js` | tiny zero-dependency web server wrapping the same functions |
+| `web/public/` | the browser UI: one html, one css, one js file |
 | `src/groups.js` | list the ranking, join groups, send messages |
 | `src/read.js` | replay the read-a-page request, with count, delay and loop |
 | `src/track.js` | the encrypted calls that make a page count as read |
