@@ -80,14 +80,14 @@
 
     <section id="view-reader" class="view hidden">
       <div class="reader">
-        <div class="reader-top">
-          <span id="r-ep" class="muted"></span>
-          <span id="r-mode" class="pill"></span>
+        <div class="reader-bar">
+          <button id="r-prev" class="btn small" disabled><span class="ic" data-icon="chevron-left"></span> Prev</button>
+          <div class="reader-meta"><span id="r-ep" class="r-ep"></span><span id="r-mode" class="pill"></span></div>
+          <button id="r-next" class="btn small primary">Next</button>
         </div>
         <div id="r-stage" class="stage"></div>
-        <div class="reader-nav">
-          <button id="r-prev" class="btn" disabled>Prev</button>
-          <button id="r-next" class="btn primary">Next</button>
+        <div class="reader-foot">
+          <a id="r-open" class="btn" target="_blank" rel="noopener">Open on MangaToon</a>
         </div>
       </div>
     </section>
@@ -95,18 +95,25 @@
     <section id="view-speed" class="view hidden">
       <div class="speed">
         <h1 id="sp-title"></h1>
-        <div class="speed-controls">
-          <label>Reads<input type="number" id="sp-pages" min="1" value="100" /></label>
-          <label class="check"><input type="checkbox" id="sp-same" checked /> Same page (pump views)</label>
-          <label class="check"><input type="checkbox" id="sp-count" /> Also mark read</label>
+        <div class="sp-card">
+          <label class="sp-field"><span>Target reads</span><input type="number" id="sp-pages" min="1" value="100" /></label>
+          <div class="sp-field"><span>Method</span>
+            <div class="seg" id="sp-mode">
+              <button type="button" class="seg-b active" data-same="0">Cycle all pages</button>
+              <button type="button" class="seg-b" data-same="1">Single page</button>
+            </div>
+          </div>
+          <label class="check"><input type="checkbox" id="sp-count" /> Also mark read on my account</label>
         </div>
-        <button id="sp-go" class="btn primary big">Start</button>
-        <button id="sp-stop" class="btn big hidden">Stop</button>
+        <div class="sp-actions">
+          <button id="sp-go" class="btn primary big">Start turbo</button>
+          <button id="sp-stop" class="btn big danger hidden">Stop</button>
+        </div>
         <div class="progress hidden" id="sp-progwrap"><div id="sp-bar" class="bar"></div></div>
         <div class="bignum hidden" id="sp-nums">
-          <div><span id="sp-done">0</span><label>pages</label></div>
-          <div><span id="sp-rate">0</span><label>pages/sec</label></div>
-          <div><span id="sp-time">0</span><label>seconds</label></div>
+          <div><span id="sp-done">0</span><label>done</label></div>
+          <div><span id="sp-left">0</span><label>left</label></div>
+          <div><span id="sp-rate">0</span><label>reads/sec</label></div>
         </div>
         <p id="sp-result" class="result"></p>
       </div>
@@ -207,6 +214,17 @@
           <button class="ust" data-up="topics">Topics</button>
         </div>
         <div id="up-list"></div>
+      </div>
+    </section>
+
+    <section id="view-members" class="view hidden">
+      <div class="members">
+        <div class="section-head"><h1 id="mem-title">Members</h1><span id="mem-count" class="muted"></span></div>
+        <div class="searchbar">
+          <span class="ic search-ic" data-icon="search"></span>
+          <input id="mem-q" placeholder="Search members by name..." autocomplete="off" />
+        </div>
+        <div id="mem-list" class="rowlist"></div>
       </div>
     </section>
 

@@ -64,8 +64,8 @@ input:focus{outline:2px solid var(--ink);outline-offset:1px;border-color:var(--i
 .tile:hover{transform:translateY(-3px)}
 .cover{aspect-ratio:3/4;border-radius:12px;background:var(--line2) center/cover no-repeat;box-shadow:var(--shadow);overflow:hidden;position:relative;border:1px solid var(--line)}
 .cover .ep{position:absolute;right:8px;bottom:8px;background:rgba(17,17,17,.82);color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px}
-.tile h3{font-size:13.5px;margin:9px 2px 0;line-height:1.3;color:var(--ink)}
-.tile .sub{font-size:11.5px;color:var(--muted);margin:3px 2px 0}
+.tile h3{font-size:13.5px;margin:9px 2px 0;line-height:1.3;color:var(--ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.6em}
+.tile .sub{font-size:11.5px;color:var(--muted);margin:3px 2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* novel hero */
 .novel-hero{display:flex;gap:22px;flex-wrap:wrap}
@@ -78,29 +78,42 @@ input:focus{outline:2px solid var(--ink);outline-offset:1px;border-color:var(--i
 .desc{color:#444;font-size:14px;line-height:1.6;margin:12px 0 18px;max-height:7.5em;overflow:auto}
 .row{display:flex;gap:10px;flex-wrap:wrap}
 
-/* reader */
+/* reader (normal mode) */
 .reader{max-width:720px;margin:0 auto}
-.reader-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
-.pill{font-size:12px;font-weight:700;background:var(--ink);color:#fff;padding:3px 10px;border-radius:999px}
-.stage{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);min-height:52vh;display:grid;place-items:center;padding:30px;text-align:center}
-.stage h2{font-size:18px;margin-bottom:8px}
-.reader-nav{display:flex;justify-content:space-between;gap:12px;margin-top:16px}
-.reader-nav .btn{flex:1;justify-content:center}
+.reader-bar{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.reader-bar .reader-meta{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:10px}
+.reader-bar .r-ep{font-weight:700;color:var(--ink);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reader-bar .btn.small{flex:none}
+.pill{font-size:11px;font-weight:700;background:var(--ink);color:#fff;padding:3px 10px;border-radius:999px;flex:none}
+.stage{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);min-height:58vh;display:grid;place-items:center;padding:32px;text-align:center}
+.read-card{max-width:420px}
+.read-page-no{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+.read-card h2{font-size:20px;margin-bottom:12px;line-height:1.3}
+.read-card p{line-height:1.6}
+.reader-foot{display:flex;justify-content:center;margin-top:18px}
+.reader-foot .btn{min-width:220px;justify-content:center}
 
-/* speed */
-.speed{max-width:560px;margin:0 auto;text-align:center}
-.speed h1{font-size:22px;margin-bottom:18px}
-.speed-controls{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-bottom:18px}
-.speed-controls label{font-size:12px;color:var(--muted);font-weight:600;display:flex;flex-direction:column;gap:6px;text-align:left}
-.speed-controls input[type=number]{width:110px}
-.check{flex-direction:row !important;align-items:center;gap:7px}
-.progress{height:10px;background:var(--line2);border-radius:999px;overflow:hidden;margin:22px 0}
-.bar{height:100%;width:0;background:var(--ink);transition:width .1s linear}
-.bignum{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}
-.bignum div{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}
-.bignum span{display:block;font-size:30px;font-weight:800;color:var(--ink)}
+/* turbo (speed) */
+.speed{max-width:520px;margin:0 auto;text-align:center}
+.speed h1{font-size:23px;margin-bottom:8px}
+.sp-lead{line-height:1.55;margin:0 auto 20px;max-width:440px}
+.sp-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:20px;display:flex;flex-direction:column;gap:16px;text-align:left}
+.sp-field{display:flex;flex-direction:column;gap:7px;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.sp-field input[type=number]{font-size:20px;font-weight:700;padding:12px 14px;text-align:center}
+.seg{display:flex;gap:4px;background:var(--line2);padding:4px;border-radius:12px}
+.seg-b{flex:1;border:0;background:transparent;padding:11px 8px;border-radius:9px;font-weight:600;font-size:13.5px;color:var(--muted);cursor:pointer;text-transform:none;letter-spacing:0}
+.seg-b.active{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.check{display:flex;flex-direction:row;align-items:center;gap:9px;font-size:13.5px;color:var(--text);font-weight:500;text-transform:none;letter-spacing:0}
+.check input{width:auto}
+.sp-actions{margin:20px 0}
+.sp-actions .btn.big{width:100%;justify-content:center}
+.progress{height:12px;background:var(--line2);border-radius:999px;overflow:hidden;margin:20px 0}
+.bar{height:100%;width:0;background:var(--ink);transition:width .15s linear}
+.bignum{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
+.bignum div{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 10px}
+.bignum span{display:block;font-size:28px;font-weight:800;color:var(--ink)}
 .bignum label{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-top:4px}
-.result{font-size:15px;font-weight:600;color:var(--ink);min-height:22px}
+.result{font-size:14px;font-weight:600;color:var(--ink);min-height:22px}
 
 /* settings */
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
@@ -152,11 +165,13 @@ input:focus{outline:2px solid var(--ink);outline-offset:1px;border-color:var(--i
 .tile .cover.round{border-radius:50%;aspect-ratio:1}
 
 /* joined / status badges */
-.badge{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--line2);color:var(--muted)}
-.badge.joined{background:#e7f4ec;color:var(--ok)}
+.badge{font-size:10.5px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--line2);color:var(--muted);text-transform:capitalize}
+.badge.member{background:transparent;color:var(--ink);border:1px solid var(--ink)}
+.badge.joined{background:transparent;color:var(--ink);border:1px solid var(--ink)}
 
 /* empty state */
-.empty{text-align:center;color:var(--muted);padding:48px 16px}
+.empty{text-align:center;color:var(--muted);padding:48px 16px;grid-column:1/-1;width:100%}
+.grid > p.muted{grid-column:1/-1;text-align:center;padding:40px 16px}
 .empty b{display:block;color:var(--ink);font-size:15px;margin-bottom:4px}
 .empty .btn{margin-top:14px}
 
@@ -196,7 +211,9 @@ input:focus{outline:2px solid var(--ink);outline-offset:1px;border-color:var(--i
 .user-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px}
 .user-row:hover{background:var(--line2)}
 .user-row .ri-main{flex:1;min-width:0}
-.user-row .u-actions{display:flex;gap:8px}
+.user-row .ri-title{font-weight:600;color:var(--ink);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.user-row .ri-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.user-row .u-actions{display:flex;gap:8px;flex:none}
 
 /* user/author profile */
 .avatar.xl{width:84px;height:84px;font-size:30px;border-radius:20px}
@@ -232,6 +249,11 @@ select{font:inherit;font-size:14px;padding:11px 13px;border:1px solid var(--line
 .msg-wrap.sys{align-self:center;align-items:center;max-width:90%;text-align:center}
 .messages > p.muted{align-self:center;text-align:center;width:100%;margin-top:20px}
 .msg-sender{font-size:11.5px;font-weight:700;color:#7a5bd6;margin:0 6px 2px}
+.link{cursor:pointer}
+.msg-sender.link:hover{text-decoration:underline}
+p#n-author.link:hover{text-decoration:underline;color:var(--ink)}
+.chat-head-main.link{cursor:pointer}
+.chat-head-main.link:hover .chat-name{text-decoration:underline}
 .bubble{position:relative;max-width:100%;touch-action:pan-y}
 .msg-wrap.swiping{user-select:none;cursor:grabbing}
 .msg-wrap.swiping *{user-select:none}

@@ -41,6 +41,10 @@ function toggleSave(n) {
 function chats() { try { return JSON.parse(store.get("mobi-chats", "{}")); } catch { return {}; } }
 function saveChats(c) { store.set("mobi-chats", JSON.stringify(c)); }
 function upsertChat(conv) { const c = chats(); c[conv.id] = { ...(c[conv.id] || {}), ...conv }; saveChats(c); return c[conv.id]; }
+/* groups whose join request is awaiting admin approval (kept on device) */
+function reqSet() { try { return new Set(JSON.parse(store.get("mobi-requested", "[]"))); } catch { return new Set(); } }
+function reqAdd(id) { const s = reqSet(); s.add(id); store.set("mobi-requested", JSON.stringify([...s])); }
+function reqDel(id) { const s = reqSet(); s.delete(id); store.set("mobi-requested", JSON.stringify([...s])); }
 function addLocalMessage(convId, msg) { const c = chats(); if (!c[convId]) return; c[convId].messages = c[convId].messages || []; c[convId].messages.push(msg); c[convId].lastText = msg.text; saveChats(c); }
 
 let iconUid = 0;
@@ -178,7 +182,7 @@ $("#n-save").addEventListener("click", () => {
   const sb = $("#n-save"); sb.classList.toggle("saved", saved); sb.lastChild.textContent = saved ? " Saved" : " Save";
   toast(saved ? "saved to library" : "removed from library");
 });
-$("#n-read").addEventListener("click", () => { if (mode() === "turbo") openSpeed(); else openReader(novel.firstEpisodeId); });
+$("#n-read").addEventListener("click", () => { if (mode() === "turbo") openSpeed(); else openReader(novel.firstEpisodeId, true); });
 $("#n-speed").addEventListener("click", openSpeed);
 $("#n-like").addEventListener("click", async () => {
   const r = await api("/api/like", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contentId: novel.id, episodeId: novel.firstEpisodeId }) });
@@ -236,38 +240,55 @@ $("#c-form").addEventListener("submit", async (e) => {
   if (r.ok) { input.value = ""; toast("posted"); loadComments(); } else toast("failed" + (r.msg ? ": " + r.msg : ""));
 });
 
-/* reader (normal mode: page navigation, no licensed content is rendered) */
-async function openReader(epId) {
+/* reader (normal mode: real page navigation; licensed pages are not reproduced here) */
+let readerStack = [];
+async function openReader(epId, reset) {
+  if (reset) readerStack = [];
   setView("reader", "novel");
   $("#r-mode").textContent = "Normal";
-  $("#r-stage").innerHTML = '<p class="muted">loading...</p>';
+  $("#r-stage").innerHTML = '<p class="muted">loading page...</p>';
   const r = await api("/api/episode?id=" + epId);
-  renderEpisode(r);
+  renderEpisode(r, epId);
+  injectIcons();
 }
-function renderEpisode(r) {
-  $("#r-ep").textContent = `Episode ${r.episode}`;
+function renderEpisode(r, epId) {
+  $("#r-ep").textContent = r.ok ? esc(r.title || `Episode ${r.episode}`) : "Episode";
   $("#r-stage").innerHTML = r.ok
-    ? `<div><h2>${esc(r.title || novel.title)}</h2><p class="muted">Page ${r.episode} loaded and counted as read. Content stays on MangaToon; mobi only makes the read request.</p></div>`
+    ? `<div class="read-card">
+         <div class="read-page-no">Page ${esc(r.episode)}</div>
+         <h2>${esc(r.title || novel.title)}</h2>
+         <p class="muted">This page loaded and counts as a read. mobi does not reproduce MangaToon's licensed artwork or chapter text. Open it on MangaToon to read the page itself.</p>
+       </div>`
     : '<p class="muted">could not load this page.</p>';
+  $("#r-prev").disabled = !readerStack.length;
   $("#r-next").disabled = !r.next;
-  $("#r-next").onclick = () => r.next && openReader(r.next);
+  $("#r-open").href = `https://h5.mangatoon.mobi/watch/${novel.id}`;
+  $("#r-next").onclick = () => { if (r.next) { readerStack.push(epId); openReader(r.next); } };
+  $("#r-prev").onclick = () => { const p = readerStack.pop(); if (p != null) openReader(p); };
 }
 
-/* speed (turbo): progress, not logs */
+/* speed (turbo): bulk real reads, cycling pages until the target */
+let spSame = 0;
 function openSpeed() {
   setView("speed", "novel");
   $("#sp-title").textContent = novel.title;
-  $("#sp-pages").value = Math.min(novel.episodes || 100, 100) || 100;
+  $("#sp-pages").value = 100;
+  spSame = (novel.episodes || 0) <= 1 ? 1 : 0;
+  $$("#sp-mode .seg-b").forEach((b) => b.classList.toggle("active", Number(b.dataset.same) === spSame));
   $("#sp-progwrap").classList.add("hidden"); $("#sp-nums").classList.add("hidden"); $("#sp-result").textContent = "";
 }
+$$("#sp-mode .seg-b").forEach((b) => b.addEventListener("click", () => {
+  spSame = Number(b.dataset.same);
+  $$("#sp-mode .seg-b").forEach((x) => x.classList.toggle("active", x === b));
+}));
 $("#sp-go").addEventListener("click", () => {
   const total = Math.max(1, Number($("#sp-pages").value) || 1);
   const count = $("#sp-count").checked ? 1 : 0;
-  const same = $("#sp-same").checked || novel.episodes <= 1 ? 1 : 0;
   $("#sp-go").classList.add("hidden"); $("#sp-stop").classList.remove("hidden");
   $("#sp-progwrap").classList.remove("hidden"); $("#sp-nums").classList.remove("hidden"); $("#sp-result").textContent = "";
+  $("#sp-bar").style.width = "0%"; $("#sp-done").textContent = "0"; $("#sp-left").textContent = total; $("#sp-rate").textContent = "0";
   const t0 = Date.now();
-  const url = `/api/read-stream?episode=${novel.firstEpisodeId}&pages=${total}&delay=0&same=${same}&count=${count}`;
+  const url = `/api/read-stream?episode=${novel.firstEpisodeId}&pages=${total}&delay=0&same=${spSame}&count=${count}`;
   es = new EventSource(url);
   es.onmessage = (ev) => {
     const d = JSON.parse(ev.data);
@@ -275,14 +296,15 @@ $("#sp-go").addEventListener("click", () => {
       const secs = (Date.now() - t0) / 1000;
       $("#sp-bar").style.width = (d.p / total * 100) + "%";
       $("#sp-done").textContent = d.p;
-      $("#sp-time").textContent = secs.toFixed(1);
+      $("#sp-left").textContent = Math.max(0, total - d.p);
       $("#sp-rate").textContent = secs > 0 ? Math.round(d.p / secs) : 0;
     } else if (d.type === "done") {
-      $("#sp-result").textContent = `Read ${d.ok} pages in ${(d.totalMs / 1000).toFixed(2)}s · avg ${d.avgMs}ms · about ${d.per100s}s per 100.`;
+      $("#sp-bar").style.width = "100%";
+      $("#sp-result").textContent = `Sent ${d.ok} reads in ${(d.totalMs / 1000).toFixed(1)}s${d.fail ? ` (${d.fail} failed)` : ""} · about ${d.per100s}s per 100.`;
       stopSpeed();
     }
   };
-  es.onerror = () => { $("#sp-result").textContent = "stopped."; stopSpeed(); };
+  es.onerror = () => { $("#sp-result").textContent = $("#sp-done").textContent > "0" ? "stopped." : "could not start. check your sign-in."; stopSpeed(); };
 });
 function stopSpeed() { if (es) { es.close(); es = null; } $("#sp-go").classList.remove("hidden"); $("#sp-stop").classList.add("hidden"); }
 $("#sp-stop").addEventListener("click", stopSpeed);
@@ -358,7 +380,13 @@ async function openChat(conv, from) {
   const av = $("#chat-avatar");
   av.style.backgroundImage = conv.image ? `url('${conv.image}')` : ""; av.textContent = conv.image ? "" : initial(conv.name);
   $("#chat-name").textContent = cleanName(conv.name) || conv.id;
-  $("#chat-sub").textContent = conv.kind === "group" ? "group chat" : "direct message (saved on this device)";
+  $("#chat-sub").textContent = conv.kind === "group" ? "group chat · tap for members" : "direct message · tap to view profile";
+  const head = $(".chat-head-main");
+  head.classList.add("link");
+  head.onclick = () => {
+    if (chat.kind === "user" && chat.userId) openUser({ id: chat.userId, name: chat.name, image: chat.image });
+    else if (chat.kind === "group") openMembers(chat);
+  };
   cancelReply(); closeChatSearch();
   setView("chat", from || "chats");
   await loadMessages();
@@ -375,7 +403,7 @@ async function loadMessages() {
         const mine = !!(ME && m.fromUserId === ME.id);
         if (m.type === 1) return { mid: i, who: "sys", sender: null, text: m.text, quote: null };
         const p = parseMsg(m.text);
-        return { mid: i, who: mine ? "me" : "them", sender: mine ? null : (p.sender || "Member"), text: p.text, quote: null };
+        return { mid: i, who: mine ? "me" : "them", sender: mine ? null : (p.sender || "Member"), userId: mine ? null : m.fromUserId, text: p.text, quote: null };
       });
       const c = chats(); if (c[chat.id]) { c[chat.id].messages = list; c[chat.id].lastText = list[list.length - 1].text; saveChats(c); }
     } else {
@@ -396,7 +424,11 @@ function renderMessages(list) {
 function renderMsg(m) {
   const wrap = document.createElement("div"); wrap.className = "msg-wrap " + m.who; wrap.dataset.mid = m.mid;
   if (m.who === "sys") { const b = document.createElement("div"); b.className = "bubble sys"; b.textContent = m.text; wrap.appendChild(b); return wrap; }
-  if (m.who === "them" && m.sender) { const s = document.createElement("div"); s.className = "msg-sender"; s.textContent = m.sender; wrap.appendChild(s); }
+  if (m.who === "them" && m.sender) {
+    const s = document.createElement("div"); s.className = "msg-sender"; s.textContent = m.sender;
+    if (m.userId) { s.classList.add("link"); s.addEventListener("click", (e) => { e.stopPropagation(); openUser({ id: m.userId, name: m.sender }); }); }
+    wrap.appendChild(s);
+  }
   const b = document.createElement("div"); b.className = "bubble " + m.who;
   if (m.quote) {
     const q = document.createElement("span"); q.className = "q jump";
@@ -591,6 +623,32 @@ $("#up-block").addEventListener("click", async () => {
   const r = await api("/api/block", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: curUser.id }) });
   toast(r.ok ? "blocked" : "could not block" + (r.msg ? ": " + r.msg : ""));
 });
+/* group members (all members, with search, like the app) */
+let memConv = null, memT;
+function openMembers(conv) {
+  memConv = conv;
+  $("#mem-title").textContent = cleanName(conv.name) || "Members";
+  $("#mem-count").textContent = ""; $("#mem-q").value = "";
+  setView("members", "chat");
+  loadMembers("");
+}
+async function loadMembers(word) {
+  const box = $("#mem-list"); box.innerHTML = '<p class="muted">loading members...</p>';
+  const r = await api(`/api/group/members?conversationId=${encodeURIComponent(memConv.id)}${word ? `&word=${encodeURIComponent(word)}` : ""}`);
+  const list = r.users || [];
+  $("#mem-count").textContent = word ? `${list.length} match${list.length === 1 ? "" : "es"}` : (list.length ? `${list.length} members` : "");
+  if (!list.length) { box.innerHTML = `<p class="muted">${word ? "no members match that." : "no members to show."}</p>`; return; }
+  box.innerHTML = "";
+  list.forEach((u) => {
+    const el = document.createElement("div"); el.className = "rowitem";
+    const role = u.role >= 2 ? '<span class="badge joined">owner</span>' : u.role === 1 ? '<span class="badge">admin</span>' : "";
+    el.innerHTML = `${avatar(u.name, u.image)}<div class="ri-main"><div class="ri-title">${esc(cleanName(u.name))}</div><div class="ri-sub">tap to view profile</div></div>${role}`;
+    el.addEventListener("click", () => openUser(u));
+    box.appendChild(el);
+  });
+}
+$("#mem-q").addEventListener("input", (e) => { clearTimeout(memT); memT = setTimeout(() => loadMembers(e.target.value.trim()), 350); });
+
 async function loadDiscGroups() {
   const box = $("#disc-groups"); box.innerHTML = '<p class="muted">loading ranking...</p>';
   const r = await api("/api/groups");
@@ -599,19 +657,29 @@ async function loadDiscGroups() {
 }
 function renderDiscGroups() {
   const box = $("#disc-groups"); const q = $("#disc-q").value.trim().toLowerCase();
+  const reqs = reqSet();
   const list = discGroups.filter((g) => !q || (g.name || "").toLowerCase().includes(q));
   if (!list.length) { box.innerHTML = '<p class="muted">no groups.</p>'; return; }
   box.className = "rowlist"; box.innerHTML = "";
   list.forEach((g) => {
+    const requested = !g.joined && reqs.has(g.id);
     const el = document.createElement("div"); el.className = "rowitem";
-    const badge = g.joined ? '<span class="badge joined">joined</span>' : g.full ? '<span class="badge">full</span>' : "";
-    el.innerHTML = `${avatar(g.name, g.image)}<div class="ri-main"><div class="ri-title">${esc(cleanName(g.name) || g.id)}</div><div class="ri-sub">#${g.rank} · ${g.members} members</div></div>
-      ${g.joined || g.full ? badge : '<button class="btn small primary" data-join>Join</button>'}`;
+    let right;
+    if (g.joined) right = '<span class="badge member">joined</span>';
+    else if (requested) right = '<span class="badge member">requested</span>';
+    else if (g.full) right = '<span class="badge">full</span>';
+    else right = '<button class="btn small primary" data-join>Join</button>';
+    el.innerHTML = `${avatar(g.name, g.image)}<div class="ri-main"><div class="ri-title">${esc(cleanName(g.name) || g.id)}</div><div class="ri-sub">#${g.rank} · ${g.members} members</div></div>${right}`;
     const jb = el.querySelector("[data-join]");
     if (jb) jb.addEventListener("click", async () => {
       jb.disabled = true; jb.textContent = "...";
       const r = await api("/api/groups/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: g.id }) });
-      if (r.ok) { g.joined = true; toast("joined"); renderDiscGroups(); } else { jb.disabled = false; jb.textContent = "Join"; toast("failed" + (r.msg ? ": " + r.msg : "")); }
+      if (!r.ok) { jb.disabled = false; jb.textContent = "Join"; toast("could not join" + (r.msg ? ": " + r.msg : "")); return; }
+      const chk = await api("/api/groups");
+      const fresh = (chk.groups || []).find((x) => x.id === g.id);
+      if (fresh && fresh.joined) { g.joined = true; reqDel(g.id); toast("joined"); }
+      else { reqAdd(g.id); toast("request sent, waiting for approval"); }
+      renderDiscGroups();
     });
     box.appendChild(el);
   });

@@ -216,6 +216,23 @@ const routes = {
     let j = {}; try { j = JSON.parse(r.body); } catch {}
     sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "" });
   },
+  "GET /api/group/members": async (req, res) => {
+    const u = new URL(req.url, "http://x").searchParams;
+    const id = u.get("conversationId");
+    if (!id) return sendJson(res, 400, { error: "conversationId required" });
+    const word = u.get("word") || "";
+    const page = u.get("page") || "0";
+    const token = getToken();
+    const extra = { _token: token, conversation_id: id, page };
+    const path = word ? "/api/feeds/searchParticipants" : "/api/feeds/getParticipants";
+    if (word) { extra.word = word; extra.limit = "100"; }
+    const r = await call(path, extra);
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    const users = (Array.isArray(j.data) ? j.data : []).map((m) => ({
+      id: m.id, name: m.nickname || "Member", image: m.image_url || null, role: m.role || 0,
+    }));
+    sendJson(res, 200, { users, status: r.status, nextPage: j.next_page || null });
+  },
   "GET /api/users/search": async (req, res) => {
     const q = new URL(req.url, "http://x").searchParams.get("q") || "";
     if (!q) return sendJson(res, 200, { users: [] });
@@ -290,15 +307,17 @@ async function readStream(req, res) {
     const r = await fetchPage(episodeId);
     const dt = Date.now() - t0;
     reads++; totalMs += dt;
-    if (!r.ok) { fail++; emit({ type: "page", p, ok: false, status: r.status, ms: dt }); }
-    else {
+    if (!r.ok) {
+      fail++; emit({ type: "page", p, ok: false, status: r.status, ms: dt });
+      if (!same) episodeId = startEp;
+    } else {
       ok++;
       let marked = null;
       if (count) { const tr = await trackRead(r.contentId, r.episodeId); marked = tr.ok ? "counted" : `${tr.status}`; }
       emit({ type: "page", p, ok: true, title: r.title, episode: r.episodeId, next: r.nextId, ms: dt, marked });
-      if (!same) { if (!r.nextId) { emit({ type: "info", msg: "no next episode" }); break; } episodeId = r.nextId; }
+      if (!same) episodeId = r.nextId || startEp;
     }
-    if (p < pages) await sleep(!same && delay === 0 ? 400 : delay * 1000);
+    if (p < pages) await sleep(delay === 0 ? 400 : delay * 1000);
   }
   const avg = reads ? totalMs / reads : 0;
   emit({ type: "done", reads, ok, fail, totalMs, avgMs: Math.round(avg), per100s: +((avg * 100) / 1000).toFixed(1) });
