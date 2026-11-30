@@ -95,6 +95,16 @@ const routes = {
     try { sendJson(res, 200, { results: await searchNovels(q) }); }
     catch (e) { sendJson(res, 200, { results: [], error: e.message }); }
   },
+  "GET /api/novel": async (req, res) => {
+    const id = new URL(req.url, "http://x").searchParams.get("id");
+    try { sendJson(res, 200, { novel: await getDetail(id) }); }
+    catch (e) { sendJson(res, 200, { error: e.message }); }
+  },
+  "GET /api/episode": async (req, res) => {
+    const id = new URL(req.url, "http://x").searchParams.get("id");
+    const r = await fetchPage(id);
+    sendJson(res, 200, { ok: r.ok, title: r.title, episode: r.episodeId, next: r.nextId, isEnd: r.isEnd });
+  },
   "GET /api/groups": async (req, res) => {
     const token = getToken();
     const r = await call("/api/groupChat/groupChatRank", token ? { _token: token } : {});

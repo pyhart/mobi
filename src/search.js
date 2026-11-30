@@ -24,6 +24,8 @@ async function searchNovels(word, page = 0) {
     author: x.author && (x.author.name || x.author),
     watch: x.watch_count || 0,
     isEnd: !!x.is_end,
+    cover: x.image_url || x.big_image_url || null,
+    description: x.description || "",
   }));
 }
 

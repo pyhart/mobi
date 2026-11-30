@@ -10,94 +10,112 @@
 
 <div id="auth" class="auth hidden">
   <div class="auth-card">
-    <div class="brand"><span class="dot"></span> mobi</div>
-    <p class="muted">MangaToon, from anywhere.</p>
+    <div class="logo"><span class="ic" data-icon="notebook"></span><span id="auth-title">mobi</span></div>
     <div class="tabs">
       <button class="tab active" data-authtab="signin">Sign in</button>
-      <button class="tab" data-authtab="token">Use a token</button>
+      <button class="tab" data-authtab="token">Token</button>
     </div>
     <form id="signin-form" class="authform">
-      <label>Email<input type="email" id="email" autocomplete="username" required /></label>
-      <label>Password<input type="password" id="password" autocomplete="current-password" required /></label>
+      <input type="email" id="email" placeholder="Email" autocomplete="username" required />
+      <input type="password" id="password" placeholder="Password" autocomplete="current-password" required />
       <button class="btn primary" type="submit">Sign in</button>
     </form>
     <form id="token-form" class="authform hidden">
-      <label>Access token<input type="text" id="token" placeholder="paste your access_token" required /></label>
-      <button class="btn primary" type="submit">Save token</button>
+      <input type="text" id="token" placeholder="Paste access_token" required />
+      <button class="btn primary" type="submit">Save</button>
     </form>
     <p id="auth-msg" class="msg"></p>
   </div>
 </div>
 
-<div id="app" class="shell hidden">
-  <aside id="sidebar" class="sidebar">
-    <div class="brand"><span class="dot"></span> mobi</div>
-    <nav>
-      <button class="navitem active" data-view="novels"><span>Novels</span></button>
-      <button class="navitem" data-view="groups"><span>Groups</span></button>
-      <button class="navitem" data-view="profile"><span>Profile</span></button>
-      <button class="navitem" data-view="settings"><span>Settings</span></button>
+<div id="app" class="app hidden">
+  <header class="appbar">
+    <button id="back-btn" class="icon-btn hidden" aria-label="Back"><span class="ic" data-icon="chevron-left"></span></button>
+    <div class="logo"><span class="ic" data-icon="notebook"></span><span id="brand">mobi</span></div>
+    <nav class="topnav">
+      <button class="navbtn active" data-view="library" aria-label="Library"><span class="ic" data-icon="home"></span></button>
+      <button class="navbtn" data-view="groups" aria-label="Groups"><span class="ic" data-icon="live-chat"></span></button>
+      <button class="navbtn" data-view="settings" aria-label="Settings"><span class="ic" data-icon="settings"></span></button>
     </nav>
-    <button id="logout" class="navitem logout">Log out</button>
-  </aside>
-  <div id="scrim" class="scrim"></div>
+  </header>
 
-  <main class="main">
-    <header class="topbar">
-      <button id="menu-btn" class="icon-btn" aria-label="Menu">☰</button>
-      <button id="back-btn" class="icon-btn hidden" aria-label="Back">←</button>
-      <h1 id="view-title">Novels</h1>
-      <span id="who" class="who"></span>
-    </header>
-
-    <section id="view-novels" class="view">
+  <main class="content">
+    <section id="view-library" class="view">
       <div class="searchbar">
-        <input id="q" placeholder="Search a novel by name..." />
-        <button id="search-btn" class="btn primary">Search</button>
+        <span class="ic search-ic" data-icon="search"></span>
+        <input id="q" placeholder="Search a novel..." />
       </div>
-      <div id="results" class="cards"></div>
+      <div id="results" class="grid"></div>
+    </section>
+
+    <section id="view-novel" class="view hidden">
+      <div class="novel-hero">
+        <div class="cover-lg" id="n-cover"></div>
+        <div class="novel-info">
+          <h1 id="n-title"></h1>
+          <p id="n-author" class="muted"></p>
+          <div id="n-meta" class="chips"></div>
+          <p id="n-desc" class="desc"></p>
+          <div class="row">
+            <button id="n-read" class="btn primary">Read</button>
+            <button id="n-speed" class="btn">Speed read</button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section id="view-reader" class="view hidden">
-      <div class="reader-head">
-        <h2 id="reader-title"></h2>
-        <p id="reader-sub" class="muted"></p>
+      <div class="reader">
+        <div class="reader-top">
+          <span id="r-ep" class="muted"></span>
+          <span id="r-mode" class="pill"></span>
+        </div>
+        <div id="r-stage" class="stage"></div>
+        <div class="reader-nav">
+          <button id="r-prev" class="btn" disabled>Prev</button>
+          <button id="r-next" class="btn primary">Next</button>
+        </div>
       </div>
-      <div class="controls">
-        <label>Pages<input type="number" id="r-pages" min="1" value="10" /></label>
-        <label>Delay s<input type="number" id="r-delay" min="0" value="0" /></label>
-        <label class="check"><input type="checkbox" id="r-same" /> Re-read same page</label>
-        <label class="check"><input type="checkbox" id="r-count" /> Mark as read</label>
-        <button id="read-btn" class="btn primary">Start reading</button>
-        <button id="stop-btn" class="btn ghost hidden">Stop</button>
-      </div>
-      <div class="stats">
-        <div class="stat"><span id="s-done">0</span><label>pages</label></div>
-        <div class="stat"><span id="s-ok">0</span><label>ok</label></div>
-        <div class="stat"><span id="s-fail">0</span><label>failed</label></div>
-        <div class="stat"><span id="s-avg">0</span><label>ms/page</label></div>
-        <div class="stat"><span id="s-100">0</span><label>s / 100</label></div>
-      </div>
-      <div id="log" class="log"></div>
     </section>
 
-    <section id="view-groups" class="view hidden">
-      <div id="groups" class="cards"></div>
+    <section id="view-speed" class="view hidden">
+      <div class="speed">
+        <h1 id="sp-title"></h1>
+        <div class="speed-controls">
+          <label>Pages<input type="number" id="sp-pages" min="1" value="100" /></label>
+          <label>Loops<input type="number" id="sp-loops" min="1" value="1" /></label>
+          <label class="check"><input type="checkbox" id="sp-count" checked /> Count as read</label>
+        </div>
+        <button id="sp-go" class="btn primary big">Start</button>
+        <button id="sp-stop" class="btn big hidden">Stop</button>
+        <div class="progress hidden" id="sp-progwrap"><div id="sp-bar" class="bar"></div></div>
+        <div class="bignum hidden" id="sp-nums">
+          <div><span id="sp-done">0</span><label>pages</label></div>
+          <div><span id="sp-rate">0</span><label>pages/sec</label></div>
+          <div><span id="sp-time">0</span><label>seconds</label></div>
+        </div>
+        <p id="sp-result" class="result"></p>
+      </div>
     </section>
 
-    <section id="view-profile" class="view hidden">
-      <pre id="profile" class="profile"></pre>
-    </section>
+    <section id="view-groups" class="view hidden"><div id="groups" class="grid"></div></section>
 
     <section id="view-settings" class="view hidden">
       <div class="panel">
-        <h3>Your access token</h3>
-        <p class="muted">This is the key to your session. It stays on this device.</p>
-        <div class="tokenbox"><code id="tok"></code><button id="copy-tok" class="btn small">Copy</button></div>
+        <h2>Reading mode</h2>
+        <div class="moderow">
+          <button class="mode active" data-mode="turbo"><b>Turbo</b><span>count fast, load nothing</span></button>
+          <button class="mode" data-mode="normal"><b>Normal</b><span>load pages while reading</span></button>
+        </div>
       </div>
       <div class="panel">
-        <h3>Devices</h3>
-        <p class="muted">Run <code>npm run web</code> and open the printed address. On Android, install Termux, then Node, then the same command. Full guide is in the README.</p>
+        <h2>Workspace</h2>
+        <label class="field">Name<input id="set-title" type="text" placeholder="mobi" /></label>
+      </div>
+      <div class="panel">
+        <h2>Account</h2>
+        <div class="tokenbox"><code id="tok"></code><button id="copy-tok" class="btn small">Copy</button></div>
+        <button id="logout" class="btn danger" style="margin-top:12px"><span class="ic" data-icon="logout"></span> Log out</button>
       </div>
     </section>
   </main>
