@@ -1,11 +1,3 @@
-// Account creation from the terminal, two steps, no app.
-//
-//   node src/register.js send <email>
-//   node src/register.js register <email> <password> <code>
-//
-// Step 1 asks the server to email a verification code. Step 2 sends that code back
-// with a password and gets an access_token, that token IS the logged-in session.
-
 const { call } = require("./mt");
 
 (async () => {

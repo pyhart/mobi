@@ -1,21 +1,3 @@
-// Profile module, edit YOUR OWN account only.
-//
-// Everything here acts on the account whose token you put in MT_TOKEN. It reads
-// and changes your own nickname, gender and avatar. It does not touch anyone else.
-//
-//   set MT_TOKEN=your_access_token        (Windows: $env:MT_TOKEN="...")
-//   node src/profile.js get
-//   node src/profile.js name "New Name"
-//   node src/profile.js gender 1           # 0 = none, 1 = male, 2 = female
-//   node src/profile.js avatar ./me.jpg
-//
-// Endpoints (pulled from the app):
-//   GET  /api/users/info            -> your profile
-//   POST /api/users/update          -> flat form of fields: nickname / gender / image_url
-//   POST /api/common/uploadImage    -> multipart "image", returns a remote image_url
-//
-// Auth is just the _token param folded into the signed payload, same as the app.
-
 const fs = require("node:fs");
 const path = require("node:path");
 const { call } = require("./mt");
@@ -41,7 +23,6 @@ async function updateFields(fields) {
 const setNickname = (name) => updateFields({ nickname: name });
 const setGender = (g) => updateFields({ gender: String(g) });
 
-// Avatar is two steps: upload the file, then point the profile at the returned url.
 async function uploadImage(filePath) {
   const bytes = fs.readFileSync(filePath);
   const name = path.basename(filePath);
