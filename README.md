@@ -1,16 +1,14 @@
 # mobi
 
-**Talking to MangaToon's API straight from the terminal — no app, no phone.**
+A small command-line tool that creates a MangaToon account without ever opening the app.
 
-MangaToon signs every API request so you can't just copy a URL into `curl` and expect it to work. This repo is me figuring out exactly how that signing works, rebuilding it in ~100 lines of Node, and ending up with a tiny script that creates a real account from the command line.
+MangaToon signs every API call, so you can't just point `curl` at their server and expect anything back. I spent a night taking that signing apart and rebuilding it in plain Node. This repo is what came out of it: run one command, type an email, and you get a working account from the terminal.
 
-It's a learning project about mobile API reverse engineering. Everything here is the *app side* — the keys and the algorithm that ship inside the APK. Nothing in this repo is tied to any real person or device.
-
----
+Everything here is the app side — the key and the math that ship inside the APK. There's nothing personal in this repo.
 
 ## What you need
 
-- [Node.js](https://nodejs.org) 18 or newer. That's it — no `npm install`, no dependencies.
+Just [Node.js](https://nodejs.org) 18+. No `npm install`, no dependencies, nothing to configure.
 
 ## Run it
 
@@ -20,66 +18,40 @@ cd mobi
 node src/account.js
 ```
 
-It'll ask you three things:
+It asks you three things and does the rest:
 
 ```
-Email: you@example.com          <- type an email you can open
+Email: you@example.com
 > sending verification code ...
   done — check your inbox for a code.
 
-Code from email: 1234           <- the 4-digit code MangaToon just emailed you
-Password to set: yourpass123    <- whatever password you want
+Code from email: 1234
+Password to set: yourpass123
 
 > creating account ...
   ✓ account created
   access_token: 0a1b2c3d4e5f67890a1b2c3d4e5f6789ab
 ```
 
-That `access_token` is a real logged-in session for a brand-new account. No app was opened anywhere in this process.
+That token is a real logged-in session. If you'd rather not make an account and just confirm the signing is correct, run `node src/verify.js` — it hits a harmless endpoint and prints `200` if everything lines up.
 
-Want to just check the signing works without making an account?
+## How it works
 
-```bash
-node src/verify.js      # hits a harmless endpoint, prints HTTP 200 if the signing is good
-```
-
----
-
-## How it works (the whole story)
-
-### The wall
-
-Sniff MangaToon's traffic and every request looks like this:
+It was around 3am and I was just poking at MangaToon's traffic, expecting the usual boring REST calls. Instead every request had this on the end of it:
 
 ```
-GET /api/v2/passport/users/latestLoginInfo?toon_data=VIlSr17JIgjK...&toon_s=1796019904
+?toon_data=VIlSr17JIgjK...&toon_s=1796019904
 ```
 
-`toon_s` is easy — it's just the current time in seconds. `toon_data` is the scary one: a long scrambled blob that's **different on every single request**. You can't replay an old one, you can't guess it. Send a request without a correct `toon_data` and the server slaps you with:
+`toon_s` was obvious, it's just the unix time. But `toon_data` was a long scrambled string that was different on every request, even for the same endpoint. No way to replay it, no way to fake it. Drop it and the server just says `{"code":403,"message":"sign error"}`. So nothing works until you understand that one field.
 
-```json
-{ "message": "sign error", "code": 403 }
-```
-
-So the whole game is: figure out how the app builds `toon_data`.
-
-### The dig
-
-Pull the APK off a device, decompile it, and search the code for `toon_data`. It leads to a class called `m` with a method `b` that does the magic. Reading it, `toon_data` turns out to be a pipeline:
+So I pulled the APK off the phone and decompiled it. Searching for `toon_data` in the code lands you on a tiny class that does the work, and once you read it the thing isn't that scary. `toon_data` is just the request params (as JSON) put through three steps:
 
 ```
-toon_data = shift( base64( RSA_encrypt( json_of_params ) ) )
+encrypt the JSON with RSA  ->  base64 it  ->  shift every character by (time % 64)
 ```
 
-Three layers:
-
-1. **RSA encrypt** the request params (as JSON) with a key baked into the app.
-2. **base64** the result.
-3. **Caesar shift** every base64 character forward by `toon_s % 64` (so the output changes every second — that's why it never repeats).
-
-Here's the part that makes it crackable: the RSA key in the app is a **public key**. Public keys are for encrypting, and the app has to encrypt on your phone, so the key *has* to be there. We can use the exact same key to produce the exact same kind of blob. The server keeps the private half to unscramble it — we never need that.
-
-The key (1024-bit, straight from the app):
+That last shift is why it looks different every second. And the reason you can rebuild it at all: the RSA key inside the app is a **public** key. It has to be — the app encrypts on your phone, so the encrypting key ships with it. The server keeps the private key to read it, but you never need that. You encrypt with the same public key and the server is perfectly happy. Here's the actual key, lifted straight from the app:
 
 ```
 MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDOAp3D6f1i548Y5LXUXqpVhODehqkTQ4G6nqfcp08
@@ -87,65 +59,51 @@ Rw4iqO85DcIPTfEXUYL1832q3Zw87yh4hpgiot+CGKX6q6hHueiUqAKLHxL0r9h0DEoV0m0JdDh4+Dx
 QmS4xDvQ8mFpGUI1RIoSTfPcG8cxwCYtHtg1IDL2YyBDgvffMlVwIDAQAB
 ```
 
-### The second lock
-
-Rebuilding just `toon_data` still gave `403 sign error`. Turns out there's a **second** signature hidden *inside* the params before they get encrypted — a field called `sign`:
+I rebuilt that in Node, fired off a request... and still got `sign error`. So I went back into the code, and it turned out there's a second signature tucked *inside* the params before they ever get encrypted — a field called `sign`. It's built like this:
 
 ```
-sign = md5( path + "key1=val1&key2=val2&..." + SECRET_SALT )
+sign = md5( request_path + "key1=val1&key2=val2&..." + secret_salt )
 ```
 
-The params are sorted by key, URL-encoded, glued together, the request path is stuck on the front, and a **hardcoded salt** is stuck on the end — also sitting right there in the app:
+You sort the params by key, url-encode the values, glue them together, stick the request path on the front and a salt on the back, and MD5 the lot. That salt is also hardcoded right there in the app:
 
 ```
 66c10a61bd916c23f3b33810d3785d17
 ```
 
-MD5 all of that, drop the result into the params as `sign`, *then* run the whole thing through the `toon_data` pipeline. Add that and the server finally says `200`.
+Once I added that `sign` into the params and *then* ran everything through the `toon_data` steps, the server finally answered `200`.
 
-The debugging was basically the server teaching me:
+Honestly the server itself walked me through the whole thing. The errors were a trail:
 
-| What I sent | What the server said | What it meant |
-|---|---|---|
-| `{}` | `500` | garbage, couldn't even read it |
-| real params, no `sign` | `403 sign error` | it decrypted fine, but the inner sign was missing/wrong |
-| params + correct `sign` | `200` ✓ | nailed it |
+- send it junk → `500`, it couldn't even read the request
+- send real params but no `sign` → `403 sign error`, so the decrypt worked but the inner signature was wrong
+- send params with the correct `sign` → `200`
 
-### Making an account
+After that, making an account is nothing. It's two normal calls:
 
-Once you can sign anything, account creation is just two normal calls:
+1. `POST /api/v2/passport/verify/sendVerifyCode` with `type=2&email=...` and the server emails you a code
+2. `POST /api/v2/passport/users/registerWithEmail` with `password=...&code=...&mail=...&type=1` and it hands you an `access_token`
 
-1. `POST /api/v2/passport/verify/sendVerifyCode` with `type=2&email=...` → server emails a code
-2. `POST /api/v2/passport/users/registerWithEmail` with `password=...&code=...&mail=...&type=1` → server returns an `access_token`
+`src/account.js` just chains those two with a couple of prompts.
 
-`src/account.js` just wires those two together with prompts.
+## About the "device values"
 
----
+If you open `src/mt.js` you'll see fields like `_model`, `_brand`, `_v`, `_language`. That's the stuff the app normally tells the server about the phone it's running on.
 
-## About those "device values"
-
-Look in `src/mt.js` and you'll see a bunch of fields like `_model`, `_v`, `_brand`, `_language`. These are the things the app normally reports about the phone it's running on.
-
-**You don't have to touch any of them.** They're filled in with generic placeholders (a stock "Google Pixel 6"). The interesting lesson here: **the server never checks whether the device is real** — it only checks that the signature is valid. So made-up device info passes just fine. That's a design weakness, and it's why this script needs nothing from your actual phone.
-
-If you ever *want* to override them (say, to look like a specific device), every field reads from an environment variable — but for creating an account, skip it entirely.
-
----
+You don't need to change any of it. I filled it with a generic "Google Pixel 6" and left it. The thing I actually learned here is that the server never checks whether the device is real — it only checks the signature. So fake device info works exactly as well as real info, which is why this script needs nothing from any actual phone. If you ever want to spoof a specific device, every field reads from an environment variable, but for just making an account you can ignore all of it.
 
 ## Files
 
 | File | What it does |
 |---|---|
-| `src/sign.js` | the `toon_data` encoder (RSA → base64 → shift) + the public key |
-| `src/mt.js` | builds the params, computes the `md5` sign, sends the request |
-| `src/account.js` | the one-command interactive account creator |
-| `src/register.js` | same two steps but as plain CLI args, if you prefer scripting it |
-| `src/verify.js` | quick "is the signing working" check against a harmless endpoint |
+| `src/sign.js` | builds `toon_data` (RSA, base64, shift) and holds the public key |
+| `src/mt.js` | assembles the params, computes the `md5` sign, sends the request |
+| `src/account.js` | the one-command account creator with prompts |
+| `src/register.js` | the same two steps as plain CLI arguments, if you want to script it |
+| `src/verify.js` | quick check that the signing is working |
 
----
+## Note
 
-## Notes
-
-This was built to understand how a real app protects its API — the kind of request signing you run into constantly in mobile reverse engineering. Use it on your own stuff, for learning. Don't go spinning up a thousand accounts; that's not the point and it's not cool.
+I built this to understand how a real app locks down its API, which is the kind of request signing you bump into all the time once you start doing mobile reverse engineering. It's for learning on your own stuff. Don't go making a thousand accounts with it — that's not the point.
 
 MIT.
