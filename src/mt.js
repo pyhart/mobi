@@ -15,7 +15,7 @@ const { toonData } = require("./sign");
 const HOST = "https://sg.mangatoon.mobi";
 const SALT = "66c10a61bd916c23f3b33810d3785d17";
 
-// Device/app fields the app attaches to every call. These are generic placeholders —
+// Device/app fields the app attaches to every call. These are generic placeholders -
 // the server validates the *signature*, not whether the device is real, so any
 // plausible values work. Override any of them with env vars if you like.
 function common() {
@@ -67,7 +67,7 @@ function makeSign(params, path) {
  * @param {string} [cookie] a cookie string to send (see cookie note below)
  * @returns {Promise<{status:number, body:string, setCookie:string|null}>}
  */
-async function call(path, extra, body, cookie) {
+async function call(path, extra, body, cookie, contentType) {
   const ts = Math.floor(Date.now() / 1000);
   const params = Object.assign(common(), extra || {});
   params.sign = makeSign(params, path); // compute sign, then fold it in
@@ -83,7 +83,10 @@ async function call(path, extra, body, cookie) {
   // back. You can also force one with the TOON_COOKIE env var, but you don't need to.
   const ck = cookie || process.env.TOON_COOKIE;
   if (ck) headers.cookie = ck;
-  if (body) headers["content-type"] = "application/x-www-form-urlencoded";
+  if (body) {
+    // default to form-encoded, but let callers override (e.g. multipart uploads)
+    headers["content-type"] = contentType || "application/x-www-form-urlencoded";
+  }
 
   const res = await fetch(url, { method: body ? "POST" : "GET", headers, body });
   return {

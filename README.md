@@ -4,7 +4,7 @@ A small command-line tool that creates a MangaToon account without ever opening 
 
 MangaToon signs every API call, so you can't just point `curl` at their server and expect anything back. I spent a night taking that signing apart and rebuilding it in plain Node. This repo is what came out of it: run one command, type an email, and you get a working account from the terminal.
 
-Everything here is the app side — the key and the math that ship inside the APK. There's nothing personal in this repo.
+Everything here is the app side, the key and the math that ship inside the APK. There's nothing personal in this repo.
 
 ## What you need
 
@@ -23,7 +23,7 @@ It asks you three things and does the rest:
 ```
 Email: you@example.com
 > sending verification code ...
-  done — check your inbox for a code.
+  done, check your inbox for a code.
 
 Code from email: 1234
 Password to set: yourpass123
@@ -33,7 +33,7 @@ Password to set: yourpass123
   access_token: 0a1b2c3d4e5f67890a1b2c3d4e5f6789ab
 ```
 
-That token is a real logged-in session. If you'd rather not make an account and just confirm the signing is correct, run `node src/verify.js` — it hits a harmless endpoint and prints `200` if everything lines up.
+That token is a real logged-in session. If you'd rather not make an account and just confirm the signing is correct, run `node src/verify.js`, it hits a harmless endpoint and prints `200` if everything lines up.
 
 ## How it works
 
@@ -51,7 +51,7 @@ So I pulled the APK off the phone and decompiled it. Searching for `toon_data` i
 encrypt the JSON with RSA  ->  base64 it  ->  shift every character by (time % 64)
 ```
 
-That last shift is why it looks different every second. And the reason you can rebuild it at all: the RSA key inside the app is a **public** key. It has to be — the app encrypts on your phone, so the encrypting key ships with it. The server keeps the private key to read it, but you never need that. You encrypt with the same public key and the server is perfectly happy. Here's the actual key, lifted straight from the app:
+That last shift is why it looks different every second. And the reason you can rebuild it at all: the RSA key inside the app is a **public** key. It has to be, the app encrypts on your phone, so the encrypting key ships with it. The server keeps the private key to read it, but you never need that. You encrypt with the same public key and the server is perfectly happy. Here's the actual key, lifted straight from the app:
 
 ```
 MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDOAp3D6f1i548Y5LXUXqpVhODehqkTQ4G6nqfcp08
@@ -59,7 +59,7 @@ Rw4iqO85DcIPTfEXUYL1832q3Zw87yh4hpgiot+CGKX6q6hHueiUqAKLHxL0r9h0DEoV0m0JdDh4+Dx
 QmS4xDvQ8mFpGUI1RIoSTfPcG8cxwCYtHtg1IDL2YyBDgvffMlVwIDAQAB
 ```
 
-I rebuilt that in Node, fired off a request... and still got `sign error`. So I went back into the code, and it turned out there's a second signature tucked *inside* the params before they ever get encrypted — a field called `sign`. It's built like this:
+I rebuilt that in Node, fired off a request... and still got `sign error`. So I went back into the code, and it turned out there's a second signature tucked *inside* the params before they ever get encrypted, a field called `sign`. It's built like this:
 
 ```
 sign = md5( request_path + "key1=val1&key2=val2&..." + secret_salt )
@@ -90,7 +90,7 @@ After that, making an account is nothing. It's two normal calls:
 
 If you open `src/mt.js` you'll see fields like `_model`, `_brand`, `_v`, `_language`. That's the stuff the app normally tells the server about the phone it's running on.
 
-You don't need to change any of it. I filled it with a generic "Google Pixel 6" and left it. The thing I actually learned here is that the server never checks whether the device is real — it only checks the signature. So fake device info works exactly as well as real info, which is why this script needs nothing from any actual phone. If you ever want to spoof a specific device, every field reads from an environment variable, but for just making an account you can ignore all of it.
+You don't need to change any of it. I filled it with a generic "Google Pixel 6" and left it. The thing I actually learned here is that the server never checks whether the device is real, it only checks the signature. So fake device info works exactly as well as real info, which is why this script needs nothing from any actual phone. If you ever want to spoof a specific device, every field reads from an environment variable, but for just making an account you can ignore all of it.
 
 ## Files
 
@@ -104,6 +104,6 @@ You don't need to change any of it. I filled it with a generic "Google Pixel 6" 
 
 ## Note
 
-I built this to understand how a real app locks down its API, which is the kind of request signing you bump into all the time once you start doing mobile reverse engineering. It's for learning on your own stuff. Don't go making a thousand accounts with it — that's not the point.
+I built this to understand how a real app locks down its API, which is the kind of request signing you bump into all the time once you start doing mobile reverse engineering. It's for learning on your own stuff. Don't go making a thousand accounts with it, that's not the point.
 
 MIT.

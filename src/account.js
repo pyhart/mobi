@@ -17,7 +17,7 @@ const ask = (q) => new Promise((res) => rl.question(q, (a) => res(a.trim())));
 
   const email = await ask("Email: ");
 
-  // Step 1 — ask the server to email a verification code.
+  // Step 1, ask the server to email a verification code.
   console.log("\n> sending verification code ...");
   const s = await call(
     "/api/v2/passport/verify/sendVerifyCode",
@@ -29,7 +29,7 @@ const ask = (q) => new Promise((res) => rl.question(q, (a) => res(a.trim())));
     console.log("  failed:", s.status, s.body);
     return rl.close();
   }
-  console.log("  done — check your inbox for a code.\n");
+  console.log("  done, check your inbox for a code.\n");
 
   // Carry any device cookie the server just set, into the next call.
   const cookie = firstCookie(s.setCookie);
@@ -37,7 +37,7 @@ const ask = (q) => new Promise((res) => rl.question(q, (a) => res(a.trim())));
   const code = await ask("Code from email: ");
   const password = await ask("Password to set: ");
 
-  // Step 2 — send code + password, get back a logged-in token.
+  // Step 2, send code + password, get back a logged-in token.
   console.log("\n> creating account ...");
   const r = await call(
     "/api/v2/passport/users/registerWithEmail",

@@ -24,7 +24,7 @@ const PEM =
   PUB_B64.match(/.{1,64}/g).join("\n") +
   "\n-----END PUBLIC KEY-----\n";
 
-// Standard base64 alphabet — the shift step walks characters around this ring.
+// Standard base64 alphabet, the shift step walks characters around this ring.
 const ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const IDX = {};
 for (let i = 0; i < ALPHA.length; i++) IDX[ALPHA[i]] = i;
