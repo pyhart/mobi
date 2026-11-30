@@ -494,14 +494,41 @@ $("#chat-search-btn").addEventListener("click", () => {
 function closeChatSearch() {
   $("#chat-search").classList.add("hidden"); $("#chat-search-input").value = ""; $("#chat-search-count").textContent = "";
   searchHits = []; searchIdx = -1; $$("#chat-messages .bubble.hit").forEach((b) => b.classList.remove("hit"));
+  closeSearchResults();
 }
+function closeSearchResults() { $("#chat-search-results").classList.add("hidden"); $("#chat-messages").classList.remove("hidden"); }
 $("#chat-search-input").addEventListener("input", (e) => {
   const q = e.target.value.trim().toLowerCase();
   searchHits = []; searchIdx = -1; $$("#chat-messages .bubble.hit").forEach((b) => b.classList.remove("hit"));
-  if (!q) { $("#chat-search-count").textContent = ""; return; }
+  if (!q) { $("#chat-search-count").textContent = ""; if (!$("#chat-search-results").classList.contains("hidden")) renderSearchResults(""); return; }
   curMsgs.forEach((m) => { if ((m.text || "").toLowerCase().includes(q) || (m.sender || "").toLowerCase().includes(q)) searchHits.push(m.mid); });
   if (searchHits.length) { searchIdx = 0; focusHit(); } else $("#chat-search-count").textContent = "0";
+  if (!$("#chat-search-results").classList.contains("hidden")) renderSearchResults(q);
 });
+$("#chat-search-list").addEventListener("click", () => {
+  const panel = $("#chat-search-results");
+  if (panel.classList.contains("hidden")) { renderSearchResults($("#chat-search-input").value.trim().toLowerCase()); panel.classList.remove("hidden"); $("#chat-messages").classList.add("hidden"); }
+  else closeSearchResults();
+});
+function renderSearchResults(q) {
+  const panel = $("#chat-search-results");
+  if (!q) { panel.innerHTML = '<p class="muted">Type to list every matching message.</p>'; return; }
+  const hits = curMsgs.filter((m) => (m.text || "").toLowerCase().includes(q) || (m.sender || "").toLowerCase().includes(q));
+  if (!hits.length) { panel.innerHTML = '<p class="muted">no matches.</p>'; return; }
+  panel.innerHTML = `<div class="sr-head">${hits.length} message${hits.length === 1 ? "" : "s"}</div>`;
+  hits.forEach((m) => {
+    const who = m.who === "me" ? "You" : (m.sender || (m.who === "sys" ? "" : "Member"));
+    const row = document.createElement("div"); row.className = "sr-row";
+    row.innerHTML = `${who ? `<div class="sr-who">${esc(who)}</div>` : ""}<div class="sr-text">${hl(m.text || "", q)}</div>`;
+    row.addEventListener("click", () => { closeSearchResults(); jumpTo(m.mid); const el = $(`#chat-messages .msg-wrap[data-mid="${m.mid}"]`); if (el) el.querySelector(".bubble") && el.querySelector(".bubble").classList.add("hit"); });
+    panel.appendChild(row);
+  });
+}
+function hl(text, q) {
+  const s = String(text); const i = s.toLowerCase().indexOf(q);
+  if (i < 0) return esc(s);
+  return esc(s.slice(0, i)) + "<mark>" + esc(s.slice(i, i + q.length)) + "</mark>" + esc(s.slice(i + q.length));
+}
 function focusHit() {
   $$("#chat-messages .bubble.hit").forEach((b) => b.classList.remove("hit"));
   const mid = searchHits[searchIdx]; const el = $(`#chat-messages .msg-wrap[data-mid="${mid}"]`);
