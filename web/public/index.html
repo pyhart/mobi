@@ -115,8 +115,8 @@
         <h1>Chats</h1>
         <div class="head-actions">
           <div class="viewtoggle" data-for="chats">
-            <button class="vt active" data-layout="grid" aria-label="Grid">▦</button>
-            <button class="vt" data-layout="list" aria-label="List">☰</button>
+            <button class="vt active" data-layout="grid" aria-label="Grid"><span class="ic" data-icon="grid"></span></button>
+            <button class="vt" data-layout="list" aria-label="List"><span class="ic" data-icon="list"></span></button>
           </div>
           <button id="chats-add" class="icon-btn solid" aria-label="Find people"><span class="ic" data-icon="plus"></span></button>
         </div>
@@ -129,8 +129,8 @@
         <h1>Groups</h1>
         <div class="head-actions">
           <div class="viewtoggle" data-for="groups">
-            <button class="vt active" data-layout="grid" aria-label="Grid">▦</button>
-            <button class="vt" data-layout="list" aria-label="List">☰</button>
+            <button class="vt active" data-layout="grid" aria-label="Grid"><span class="ic" data-icon="grid"></span></button>
+            <button class="vt" data-layout="list" aria-label="List"><span class="ic" data-icon="list"></span></button>
           </div>
           <button id="groups-add" class="icon-btn solid" aria-label="Find groups"><span class="ic" data-icon="plus"></span></button>
         </div>
@@ -141,6 +141,7 @@
     <section id="view-chat" class="view hidden">
       <div class="chat">
         <div class="chat-head">
+          <button id="chat-back" class="icon-btn" aria-label="Back"><span class="ic" data-icon="chevron-left"></span></button>
           <span class="avatar" id="chat-avatar"></span>
           <div class="chat-head-main"><div id="chat-name" class="chat-name"></div><div id="chat-sub" class="muted"></div></div>
           <button id="chat-search-btn" class="icon-btn" aria-label="Search messages"><span class="ic" data-icon="search"></span></button>

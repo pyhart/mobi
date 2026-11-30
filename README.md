@@ -180,7 +180,7 @@ The terminal is fine, but a page is nicer, so there's a small web version with z
 npm run web
 ```
 
-It prints an address like `http://localhost:8787`. Open that in any browser and you sign in once, then search a novel by name. Results come back as a grid of cover tiles with their page counts, and tapping one opens the novel page: cover, author, how many pages, how many reads, and the description. From there you read.
+It prints an address like `http://localhost:8799`. Open that in any browser and you sign in once, then search a novel by name. Results come back as a grid of cover tiles with their page counts, and tapping one opens the novel page: cover, author, how many pages, how many reads, and the description. From there you read.
 
 Reading has two modes, and the one that matters is the default. In **Turbo** mode the page loads no images and no text at all. It just fires the read requests as fast as the server allows and counts them, with a progress bar and three numbers: reads done, reads per second, and seconds elapsed. That's the whole point of it, the reading counts without dragging a single picture over the wire, which is both faster and sidesteps pulling down anything licensed. By default it keeps hitting the **same page** until it reaches the number you set, so if you type 100 it makes 100 real reads of that one page and the novel's own read count climbs with each one. Untick "same page" and it walks real episodes instead. **Normal** mode is the toggle in Settings for when you'd rather it walk the pages one at a time with Prev and Next.
 
@@ -212,7 +212,7 @@ git clone https://github.com/pyhart/mobi.git
 cd mobi
 npm run web
 ```
-Open `http://localhost:8787`.
+Open `http://localhost:8799`.
 
 **Android, with Termux**
 
@@ -222,7 +222,7 @@ git clone https://github.com/pyhart/mobi.git
 cd mobi
 npm run web
 ```
-Then open `http://localhost:8787` in your phone browser. To reach it from another device on the same wifi, set a port and use the phone's IP, for example `PORT=8787 npm run web` and then `http://<phone-ip>:8787`.
+Then open `http://localhost:8799` in your phone browser. To reach it from another device on the same wifi, set a port and use the phone's IP, for example `PORT=8799 npm run web` and then `http://<phone-ip>:8799`.
 
 The token is saved per device in `.mt-session.json`, so you sign in once on each.
 

@@ -10,7 +10,7 @@ const { likeContent, followUser, unfollowUser } = require("../src/social");
 const { getProfile, updateFields } = require("../src/profile");
 const { getToken, sessionInfo, saveToken, clearToken } = require("../src/session");
 
-const PORT = Number(process.env.PORT) || 8787;
+const PORT = Number(process.env.PORT) || 8799;
 const PUBLIC = path.join(__dirname, "public");
 const MAX_PAGES = 2000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

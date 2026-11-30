@@ -102,6 +102,7 @@ function setView(v, push) {
   $$(".navbtn").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
   const topLevel = ["library", "chats", "groups", "settings"].includes(v);
   $("#back-btn").classList.toggle("hidden", topLevel);
+  document.body.classList.toggle("chatview", v === "chat");
   if (topLevel) history = [];
   if (v === "library") { $("#q").value = ""; renderHome(); }
   if (v === "chats") loadChats();
@@ -110,6 +111,7 @@ function setView(v, push) {
 }
 $$(".navbtn").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
 $("#back-btn").addEventListener("click", () => { if (es) { es.close(); es = null; } setView(history.pop() || "library"); });
+$("#chat-back").addEventListener("click", () => { closeChatSearch(); cancelReply(); setView(history.pop() || "chats"); });
 
 /* library / search */
 function novelTile(n) {
@@ -366,7 +368,7 @@ async function loadMessages() {
       list = ((chats()[chat.id] || {}).messages || []).map((m, i) => ({ ...m, mid: i }));
     }
   } else {
-    list = ((chats()[chat.id] || {}).messages || []).map((m, i) => ({ mid: i, who: m.mine ? "me" : "them", sender: m.sender || null, text: m.text, quote: m.quote || null }));
+    list = ((chats()[chat.id] || {}).messages || []).map((m, i) => ({ mid: i, who: m.sys ? "sys" : (m.mine ? "me" : "them"), sender: m.sender || null, text: m.text, quote: m.quote || null }));
   }
   renderMessages(list);
   if (!list.length) box.innerHTML = `<p class="muted">no messages yet${chat.kind === "group" ? "." : ", say hi."}</p>`;

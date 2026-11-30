@@ -129,6 +129,8 @@ input:focus{outline:2px solid var(--ink);outline-offset:1px;border-color:var(--i
 .viewtoggle{display:flex;background:var(--line2);border-radius:9px;padding:3px}
 .vt{border:0;background:transparent;width:30px;height:28px;border-radius:7px;cursor:pointer;color:var(--muted);font-size:14px;line-height:1}
 .vt.active{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.vt .ic{width:16px;height:16px}
+.vt{display:inline-flex;align-items:center;justify-content:center}
 .icon-btn.solid{background:var(--ink);color:#fff;border-color:var(--ink)}
 .icon-btn.solid:hover{background:#000;color:#fff}
 
@@ -213,6 +215,8 @@ select{font:inherit;font-size:14px;padding:11px 13px;border:1px solid var(--line
 .msg-wrap{display:flex;flex-direction:column;max-width:78%}
 .msg-wrap.me{align-self:flex-end;align-items:flex-end}
 .msg-wrap.them{align-self:flex-start;align-items:flex-start}
+.msg-wrap.sys{align-self:center;align-items:center;max-width:90%;text-align:center}
+.messages > p.muted{align-self:center;text-align:center;width:100%;margin-top:20px}
 .msg-sender{font-size:11.5px;font-weight:700;color:#7a5bd6;margin:0 6px 2px}
 .bubble{position:relative;max-width:100%;touch-action:pan-y}
 .msg-wrap.swiping{user-select:none;cursor:grabbing}
@@ -223,6 +227,15 @@ select{font:inherit;font-size:14px;padding:11px 13px;border:1px solid var(--line
 
 .chat-head-main{flex:1;min-width:0}
 .chat-head .icon-btn{flex:none}
+/* full-screen chat: hide the app header, pin the chat header */
+body.chatview .appbar{display:none}
+body.chatview .content{padding:0;max-width:100%}
+body.chatview .chat{height:100vh;height:100dvh;max-width:860px;margin:0 auto}
+body.chatview .chat-head{position:sticky;top:0;z-index:20;background:rgba(247,247,247,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:12px 16px;margin-bottom:0}
+body.chatview .messages{padding:14px 16px}
+body.chatview .chat-search{margin:10px 16px 0}
+body.chatview .reply-bar{margin:10px 16px 0}
+body.chatview .chat .composer{padding:12px 16px calc(12px + env(safe-area-inset-bottom));margin:0}
 .chat-search{display:flex;align-items:center;gap:8px;margin-bottom:10px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
 .chat-search input{flex:1}
 .chat-search .btn.small{padding:6px 10px}
