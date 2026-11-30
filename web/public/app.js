@@ -7,10 +7,34 @@ let novel = null, es = null, history = [], ME = null, chat = null;
 function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.remove("hidden"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add("hidden"), 2000); }
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function mode() { return store.get("mobi-mode", "turbo"); }
-function initial(n) { return (String(n || "?").trim()[0] || "?").toUpperCase(); }
+function cleanName(n) {
+  let s = String(n == null ? "" : n).normalize("NFKC").replace(/[̀-ͯ᪰-᫿⃐-⃿︠-︯]/g, "");
+  s = s.replace(/[^\p{L}\p{N}\p{Zs}'._-]/gu, " ").replace(/\s+/g, " ").trim();
+  return s || String(n == null ? "" : n).trim() || "User";
+}
+function initial(n) { return (cleanName(n)[0] || "?").toUpperCase(); }
 function avatar(name, image, cls = "") {
   const bg = image ? `style="background-image:url('${esc(image)}')"` : "";
   return `<span class="avatar ${cls}" ${bg}>${image ? "" : esc(initial(name))}</span>`;
+}
+function parseMsg(title) {
+  const m = String(title || "").match(/^@\s*([^:：]{1,40}?)\s*[:：]\s*([\s\S]*)$/);
+  return m ? { sender: cleanName(m[1]), text: m[2].trim() || m[1] } : { sender: null, text: String(title || "") };
+}
+
+/* local library: novels you open or save, kept on this device */
+function libStore() { try { return JSON.parse(store.get("mobi-library", '{"saved":{},"recent":[]}')); } catch { return { saved: {}, recent: [] }; } }
+function saveLib(l) { store.set("mobi-library", JSON.stringify(l)); }
+function rememberRead(n) {
+  const l = libStore();
+  l.recent = [n, ...l.recent.filter((x) => x.id !== n.id)].slice(0, 24);
+  saveLib(l);
+}
+function isSaved(id) { return !!libStore().saved[id]; }
+function toggleSave(n) {
+  const l = libStore();
+  if (l.saved[n.id]) delete l.saved[n.id]; else l.saved[n.id] = n;
+  saveLib(l); return !!l.saved[n.id];
 }
 
 /* local chat store: user DMs live here, cloud sync comes later */
@@ -19,11 +43,17 @@ function saveChats(c) { store.set("mobi-chats", JSON.stringify(c)); }
 function upsertChat(conv) { const c = chats(); c[conv.id] = { ...(c[conv.id] || {}), ...conv }; saveChats(c); return c[conv.id]; }
 function addLocalMessage(convId, msg) { const c = chats(); if (!c[convId]) return; c[convId].messages = c[convId].messages || []; c[convId].messages.push(msg); c[convId].lastText = msg.text; saveChats(c); }
 
+let iconUid = 0;
 async function injectIcons() {
   const names = [...new Set([...$$("[data-icon]")].map((e) => e.dataset.icon))];
   const svgs = {};
   await Promise.all(names.map(async (n) => { try { svgs[n] = await fetch(`/icons/${n}.svg`).then((r) => r.text()); } catch {} }));
-  $$("[data-icon]").forEach((e) => { if (svgs[e.dataset.icon]) e.innerHTML = svgs[e.dataset.icon]; });
+  $$("[data-icon]").forEach((e) => {
+    const raw = svgs[e.dataset.icon];
+    if (!raw) return;
+    const u = ++iconUid;
+    e.innerHTML = raw.replace(/id="([^"]+)"/g, `id="$1-${u}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-${u})`);
+  });
 }
 
 function applyBranding() {
@@ -73,6 +103,7 @@ function setView(v, push) {
   const topLevel = ["library", "chats", "groups", "settings"].includes(v);
   $("#back-btn").classList.toggle("hidden", topLevel);
   if (topLevel) history = [];
+  if (v === "library") { $("#q").value = ""; renderHome(); }
   if (v === "chats") loadChats();
   if (v === "groups") loadGroups();
   if (v === "settings") loadSettings();
@@ -81,21 +112,44 @@ $$(".navbtn").forEach((b) => b.addEventListener("click", () => setView(b.dataset
 $("#back-btn").addEventListener("click", () => { if (es) { es.close(); es = null; } setView(history.pop() || "library"); });
 
 /* library / search */
+function novelTile(n) {
+  const t = document.createElement("div"); t.className = "tile";
+  const bg = n.cover ? `style="background-image:url('${esc(n.cover)}')"` : "";
+  const badge = isSaved(n.id) ? '<span class="save-badge"><span class="ic" data-icon="bookmark"></span></span>' : "";
+  t.innerHTML = `<div class="cover" ${bg}>${badge}<span class="ep">${n.episodes}p</span></div>
+    <h3>${esc(n.title)}</h3><div class="sub">${(n.watch || 0).toLocaleString()} reads${n.isEnd ? " · done" : ""}</div>`;
+  t.addEventListener("click", () => openNovel(n));
+  return t;
+}
+function libSection(title, novels, clearKey) {
+  const sec = document.createElement("div"); sec.className = "lib-section";
+  const head = document.createElement("div"); head.className = "lib-head";
+  head.innerHTML = `<h2>${title}</h2>${clearKey ? '<button class="clear">clear</button>' : ""}`;
+  const grid = document.createElement("div"); grid.className = "grid";
+  novels.forEach((n) => grid.appendChild(novelTile(n)));
+  sec.appendChild(head); sec.appendChild(grid);
+  if (clearKey) head.querySelector(".clear").addEventListener("click", () => { const l = libStore(); l[clearKey] = clearKey === "recent" ? [] : {}; saveLib(l); renderHome(); });
+  return sec;
+}
+function renderHome() {
+  if ($("#q").value.trim()) return;
+  const box = $("#results"); const l = libStore();
+  const saved = Object.values(l.saved), recent = l.recent || [];
+  if (!saved.length && !recent.length) { box.className = "grid"; box.innerHTML = '<p class="muted">Search a novel to start. The ones you open or save land here in your library.</p>'; return; }
+  box.className = ""; box.innerHTML = "";
+  if (saved.length) box.appendChild(libSection("Saved", saved, "saved"));
+  if (recent.length) box.appendChild(libSection("Recently read", recent, "recent"));
+  injectIcons();
+}
 async function doSearch() {
   const q = $("#q").value.trim(); const box = $("#results");
-  if (!q) return;
-  box.innerHTML = '<p class="muted">searching...</p>';
+  if (!q) return renderHome();
+  box.className = "grid"; box.innerHTML = '<p class="muted">searching...</p>';
   const r = await api("/api/search?q=" + encodeURIComponent(q));
   if (!r.results || !r.results.length) { box.innerHTML = '<p class="muted">no results.</p>'; return; }
   box.innerHTML = "";
-  r.results.forEach((n) => {
-    const t = document.createElement("div"); t.className = "tile";
-    const bg = n.cover ? `style="background-image:url('${esc(n.cover)}')"` : "";
-    t.innerHTML = `<div class="cover" ${bg}><span class="ep">${n.episodes}p</span></div>
-      <h3>${esc(n.title)}</h3><div class="sub">${(n.watch || 0).toLocaleString()} reads${n.isEnd ? " · done" : ""}</div>`;
-    t.addEventListener("click", () => openNovel(n));
-    box.appendChild(t);
-  });
+  r.results.forEach((n) => box.appendChild(novelTile(n)));
+  injectIcons();
 }
 $("#q").addEventListener("keydown", (e) => { if (e.key === "Enter") doSearch(); });
 let qt; $("#q").addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(doSearch, 450); });
@@ -109,9 +163,17 @@ function openNovel(n) {
   $("#n-meta").innerHTML = `<span class="chip">${n.episodes} pages</span><span class="chip">${(n.watch || 0).toLocaleString()} reads</span>${n.isEnd ? '<span class="chip ok">completed</span>' : ""}`;
   $("#n-desc").textContent = n.description || "";
   $("#n-follow").classList.toggle("hidden", !n.authorId);
+  const sb = $("#n-save"); const saved = isSaved(n.id);
+  sb.classList.toggle("saved", saved); sb.lastChild.textContent = saved ? " Saved" : " Save";
+  rememberRead(n);
   setView("novel", "library");
   loadComments();
 }
+$("#n-save").addEventListener("click", () => {
+  const saved = toggleSave(novel);
+  const sb = $("#n-save"); sb.classList.toggle("saved", saved); sb.lastChild.textContent = saved ? " Saved" : " Save";
+  toast(saved ? "saved to library" : "removed from library");
+});
 $("#n-read").addEventListener("click", () => { if (mode() === "turbo") openSpeed(); else openReader(novel.firstEpisodeId); });
 $("#n-speed").addEventListener("click", openSpeed);
 $("#n-like").addEventListener("click", async () => {
@@ -256,14 +318,15 @@ function renderConvList(box, list, sec) {
   box.innerHTML = "";
   list.forEach((c) => {
     const el = document.createElement("div");
+    const nm = cleanName(c.name) || c.id;
     if (grid) {
       el.className = "tile";
       const bg = c.image ? `style="background-image:url('${esc(c.image)}')"` : "";
       el.innerHTML = `<div class="cover round" ${bg}>${c.image ? "" : `<span style="font-size:30px;color:#bbb">${esc(initial(c.name))}</span>`}</div>
-        <h3>${esc(c.name || c.id)}</h3><div class="sub">${c.kind === "group" ? "group" : (c.lastText ? esc(c.lastText).slice(0, 30) : "tap to chat")}</div>`;
+        <h3>${esc(nm)}</h3><div class="sub">${c.kind === "group" ? "group" : (c.lastText ? esc(c.lastText).slice(0, 30) : "tap to chat")}</div>`;
     } else {
       el.className = "rowitem";
-      el.innerHTML = `${avatar(c.name, c.image)}<div class="ri-main"><div class="ri-title">${esc(c.name || c.id)}</div><div class="ri-sub">${c.kind === "group" ? "group chat" : (c.lastText ? esc(c.lastText) : "tap to chat")}</div></div>`;
+      el.innerHTML = `${avatar(c.name, c.image)}<div class="ri-main"><div class="ri-title">${esc(nm)}</div><div class="ri-sub">${c.kind === "group" ? "group chat" : (c.lastText ? esc(c.lastText) : "tap to chat")}</div></div>`;
     }
     el.addEventListener("click", () => openChat(c, sec));
     box.appendChild(el);
@@ -271,61 +334,134 @@ function renderConvList(box, list, sec) {
 }
 
 /* chat view */
+let curMsgs = [], replyTo = null, searchHits = [], searchIdx = -1;
+
 async function openChat(conv, from) {
   chat = conv;
   upsertChat({ id: conv.id, name: conv.name, image: conv.image, kind: conv.kind, userId: conv.userId, at: conv.at || Date.now() });
-  $("#chat-avatar").outerHTML = avatar(conv.name, conv.image).replace("avatar", "avatar") ;
-  const av = $("#view-chat .chat-head .avatar"); if (av) { av.style.backgroundImage = conv.image ? `url('${conv.image}')` : ""; av.textContent = conv.image ? "" : initial(conv.name); av.id = "chat-avatar"; }
-  $("#chat-name").textContent = conv.name || conv.id;
+  const av = $("#chat-avatar");
+  av.style.backgroundImage = conv.image ? `url('${conv.image}')` : ""; av.textContent = conv.image ? "" : initial(conv.name);
+  $("#chat-name").textContent = cleanName(conv.name) || conv.id;
   $("#chat-sub").textContent = conv.kind === "group" ? "group chat" : "direct message (saved on this device)";
+  cancelReply(); closeChatSearch();
   setView("chat", from || "chats");
   await loadMessages();
 }
+
 async function loadMessages() {
-  const box = $("#chat-messages"); box.innerHTML = "";
+  const box = $("#chat-messages"); box.innerHTML = '<p class="muted">loading...</p>';
+  let list = [];
   if (chat.kind === "group") {
-    box.innerHTML = '<p class="muted">loading...</p>';
     const r = await api("/api/messages?conversationId=" + encodeURIComponent(chat.id));
-    box.innerHTML = "";
-    const mirror = [];
-    (r.messages || []).forEach((m) => {
-      const mine = !!(ME && m.fromUserId === ME.id);
-      const who = m.type === 1 ? "sys" : (mine ? "me" : "them");
-      addBubble(m.text, who);
-      mirror.push({ text: m.text, mine, at: m.at, sys: m.type === 1 });
-    });
-    if (mirror.length) { const c = chats(); if (c[chat.id]) { c[chat.id].messages = mirror; c[chat.id].lastText = mirror[mirror.length - 1].text; saveChats(c); } }
-    if (!(r.messages || []).length) {
-      const cached = (chats()[chat.id] || {}).messages || [];
-      cached.forEach((m) => addBubble(m.text, m.sys ? "sys" : (m.mine ? "me" : "them")));
-      if (!cached.length) box.innerHTML = '<p class="muted">no messages yet.</p>';
+    const server = r.messages || [];
+    if (server.length) {
+      list = server.map((m, i) => {
+        const mine = !!(ME && m.fromUserId === ME.id);
+        if (m.type === 1) return { mid: i, who: "sys", sender: null, text: m.text, quote: null };
+        const p = parseMsg(m.text);
+        return { mid: i, who: mine ? "me" : "them", sender: mine ? null : (p.sender || "Member"), text: p.text, quote: null };
+      });
+      const c = chats(); if (c[chat.id]) { c[chat.id].messages = list; c[chat.id].lastText = list[list.length - 1].text; saveChats(c); }
+    } else {
+      list = ((chats()[chat.id] || {}).messages || []).map((m, i) => ({ ...m, mid: i }));
     }
   } else {
-    const c = chats()[chat.id];
-    (c && c.messages || []).forEach((m) => addBubble(m.text, m.mine ? "me" : "them"));
-    if (!c || !(c.messages || []).length) box.innerHTML = '<p class="muted">no messages yet. say hi.</p>';
+    list = ((chats()[chat.id] || {}).messages || []).map((m, i) => ({ mid: i, who: m.mine ? "me" : "them", sender: m.sender || null, text: m.text, quote: m.quote || null }));
   }
+  renderMessages(list);
+  if (!list.length) box.innerHTML = `<p class="muted">no messages yet${chat.kind === "group" ? "." : ", say hi."}</p>`;
+}
+
+function renderMessages(list) {
+  curMsgs = list; const box = $("#chat-messages"); box.innerHTML = "";
+  list.forEach((m) => box.appendChild(renderMsg(m)));
   box.scrollTop = box.scrollHeight;
 }
-function addBubble(text, who) {
-  const b = document.createElement("div"); b.className = "bubble " + who; b.textContent = text; $("#chat-messages").appendChild(b);
+function renderMsg(m) {
+  const wrap = document.createElement("div"); wrap.className = "msg-wrap " + m.who; wrap.dataset.mid = m.mid;
+  if (m.who === "sys") { const b = document.createElement("div"); b.className = "bubble sys"; b.textContent = m.text; wrap.appendChild(b); return wrap; }
+  if (m.who === "them" && m.sender) { const s = document.createElement("div"); s.className = "msg-sender"; s.textContent = m.sender; wrap.appendChild(s); }
+  const b = document.createElement("div"); b.className = "bubble " + m.who;
+  if (m.quote) {
+    const q = document.createElement("span"); q.className = "q jump";
+    q.textContent = (m.quote.sender ? m.quote.sender + ": " : "") + m.quote.text;
+    q.addEventListener("click", (e) => { e.stopPropagation(); jumpTo(m.quote.mid); });
+    b.appendChild(q);
+  }
+  const tx = document.createElement("span"); tx.textContent = m.text; b.appendChild(tx);
+  wrap.appendChild(b); attachSwipe(wrap, m);
+  return wrap;
 }
+function attachSwipe(wrap, m) {
+  let sx = 0, sy = 0, drag = false, decided = false, horiz = false, dx = 0;
+  const down = (e) => { sx = e.clientX; sy = e.clientY; drag = true; decided = false; horiz = false; dx = 0; wrap.style.transition = "none"; };
+  const move = (e) => {
+    if (!drag) return; const mx = e.clientX - sx, my = e.clientY - sy;
+    if (!decided) { if (Math.abs(mx) < 6 && Math.abs(my) < 6) return; decided = true; horiz = Math.abs(mx) > Math.abs(my); if (horiz) { wrap.classList.add("swiping"); wrap.setPointerCapture && wrap.setPointerCapture(e.pointerId); } }
+    if (!horiz) { drag = false; return; }
+    e.preventDefault();
+    dx = Math.max(0, Math.min(80, mx)); wrap.style.transform = `translateX(${dx}px)`;
+  };
+  const up = () => { if (!drag) return; drag = false; wrap.classList.remove("swiping"); wrap.style.transition = "transform .15s"; wrap.style.transform = ""; if (dx > 46) setReply(m); dx = 0; };
+  wrap.addEventListener("pointerdown", down); wrap.addEventListener("pointermove", move);
+  wrap.addEventListener("pointerup", up); wrap.addEventListener("pointercancel", up); wrap.addEventListener("pointerleave", up);
+  wrap.addEventListener("dblclick", () => setReply(m));
+}
+function jumpTo(mid) {
+  const el = $(`#chat-messages .msg-wrap[data-mid="${mid}"]`); if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+}
+
+/* reply */
+function setReply(m) {
+  replyTo = { mid: m.mid, sender: m.who === "me" ? "You" : (m.sender || ""), text: m.text };
+  $("#reply-bar-text").textContent = (replyTo.sender ? replyTo.sender + ": " : "") + replyTo.text;
+  $("#reply-bar").classList.remove("hidden"); $("#chat-input").focus();
+}
+function cancelReply() { replyTo = null; $("#reply-bar").classList.add("hidden"); }
+$("#reply-cancel").addEventListener("click", cancelReply);
+
 $("#chat-form").addEventListener("submit", async (e) => {
   e.preventDefault(); const input = $("#chat-input"); const text = input.value.trim(); if (!text || !chat) return;
   input.value = "";
-  if (chat.kind === "group") {
-    addBubble(text, "me");
-    const r = await api("/api/chat/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: chat.id, text }) });
-    if (!r.ok) toast("send failed" + (r.msg ? ": " + r.msg : ""));
-  } else {
-    addBubble(text, "me");
-    addLocalMessage(chat.id, { text, mine: true, at: Date.now() });
-    upsertChat({ id: chat.id, at: Date.now() });
-    const r = await api("/api/chat/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: chat.id, text }) });
-    if (!r.ok) toast("saved on device (server DM endpoint pending)");
-  }
+  const quote = replyTo ? { mid: replyTo.mid, sender: replyTo.sender, text: replyTo.text } : null;
+  const mid = curMsgs.length;
+  const msg = { mid, who: "me", sender: null, text, quote };
+  curMsgs.push(msg); $("#chat-messages").appendChild(renderMsg(msg));
   $("#chat-messages").scrollTop = $("#chat-messages").scrollHeight;
+  addLocalMessage(chat.id, { text, mine: true, at: Date.now(), quote });
+  upsertChat({ id: chat.id, at: Date.now() });
+  cancelReply();
+  const r = await api("/api/chat/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: chat.id, text }) });
+  if (!r.ok) toast(chat.kind === "group" ? ("send failed" + (r.msg ? ": " + r.msg : "")) : "saved on device (server DM endpoint pending)");
 });
+
+/* in-chat search (telegram style) */
+$("#chat-search-btn").addEventListener("click", () => {
+  const bar = $("#chat-search");
+  if (bar.classList.contains("hidden")) { bar.classList.remove("hidden"); $("#chat-search-input").focus(); }
+  else closeChatSearch();
+});
+function closeChatSearch() {
+  $("#chat-search").classList.add("hidden"); $("#chat-search-input").value = ""; $("#chat-search-count").textContent = "";
+  searchHits = []; searchIdx = -1; $$("#chat-messages .bubble.hit").forEach((b) => b.classList.remove("hit"));
+}
+$("#chat-search-input").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  searchHits = []; searchIdx = -1; $$("#chat-messages .bubble.hit").forEach((b) => b.classList.remove("hit"));
+  if (!q) { $("#chat-search-count").textContent = ""; return; }
+  curMsgs.forEach((m) => { if ((m.text || "").toLowerCase().includes(q) || (m.sender || "").toLowerCase().includes(q)) searchHits.push(m.mid); });
+  if (searchHits.length) { searchIdx = 0; focusHit(); } else $("#chat-search-count").textContent = "0";
+});
+function focusHit() {
+  $$("#chat-messages .bubble.hit").forEach((b) => b.classList.remove("hit"));
+  const mid = searchHits[searchIdx]; const el = $(`#chat-messages .msg-wrap[data-mid="${mid}"]`);
+  if (el) { el.querySelector(".bubble").classList.add("hit"); el.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  $("#chat-search-count").textContent = `${searchIdx + 1}/${searchHits.length}`;
+}
+$("#chat-search-next").addEventListener("click", () => { if (searchHits.length) { searchIdx = (searchIdx + 1) % searchHits.length; focusHit(); } });
+$("#chat-search-prev").addEventListener("click", () => { if (searchHits.length) { searchIdx = (searchIdx - 1 + searchHits.length) % searchHits.length; focusHit(); } });
 
 /* discovery (+) */
 $("#chats-add").addEventListener("click", () => openDiscovery("users"));
@@ -360,7 +496,7 @@ function renderDiscUsers() {
   box.innerHTML = "";
   list.forEach((u) => {
     const el = document.createElement("div"); el.className = "user-row";
-    el.innerHTML = `${avatar(u.name, u.image)}<div class="ri-main"><div class="ri-title">${esc(u.name)}</div><div class="ri-sub">${u.following ? "following" : "not following"}</div></div>
+    el.innerHTML = `${avatar(u.name, u.image)}<div class="ri-main"><div class="ri-title">${esc(cleanName(u.name))}</div><div class="ri-sub">${u.following ? "following" : "not following"}</div></div>
       <div class="u-actions">
         <button class="btn small" data-act="follow">${u.following ? "Unfollow" : "Follow"}</button>
         <button class="btn small primary" data-act="chat">Chat</button>
@@ -390,7 +526,7 @@ function renderDiscGroups() {
   list.forEach((g) => {
     const el = document.createElement("div"); el.className = "rowitem";
     const badge = g.joined ? '<span class="badge joined">joined</span>' : g.full ? '<span class="badge">full</span>' : "";
-    el.innerHTML = `${avatar(g.name, g.image)}<div class="ri-main"><div class="ri-title">${esc(g.name || g.id)}</div><div class="ri-sub">#${g.rank} · ${g.members} members</div></div>
+    el.innerHTML = `${avatar(g.name, g.image)}<div class="ri-main"><div class="ri-title">${esc(cleanName(g.name) || g.id)}</div><div class="ri-sub">#${g.rank} · ${g.members} members</div></div>
       ${g.joined || g.full ? badge : '<button class="btn small primary" data-join>Join</button>'}`;
     const jb = el.querySelector("[data-join]");
     if (jb) jb.addEventListener("click", async () => {

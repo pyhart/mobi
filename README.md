@@ -188,9 +188,11 @@ Reading has two modes, and the one that matters is the default. In **Turbo** mod
 
 Once the signed calls were all working in the browser, the rest of the app is just screens on top of them, so the page does most of what the real app does:
 
+- **Your library.** The home screen is your library. Any novel you open is remembered under "Recently read", and the Save button on a novel pins it under "Saved". It's kept on the device, the same way MangaToon keeps favourites on the phone and syncs them up later, so the shelf is there before you search anything. Start typing and it turns into search.
 - **Comments.** Open a novel and the comments load under it. You can post one and reply to any of them. These are `/api/comments/index`, `/api/comments/create` and `/api/comments/reply`, and they work live.
 - **Like.** The Like button on a novel hits `/api/content/like`.
 - **Chats and Groups, kept apart.** Groups shows the groups you are actually in (`/api/feeds/getGroupChatList`), and opening one pulls the real message history (`/api/feeds/syncMessage`) and lets you send. Chats is for one-to-one conversations. Both default to showing only what you're already in, and each has a grid or list view.
+- **The chat screen itself** borrows from the apps everyone already uses. Senders show as a clean name above the bubble instead of the raw tagged handle, so the decorated usernames read normally. Swipe a message sideways (or double-click on a desktop) to reply to it, the reply carries a quote of what you answered, and tapping that quote jumps back to the original message and flashes it. There's also a search inside a chat, which MangaToon itself doesn't have, that walks through matches the way Telegram does.
 - **The + button** opens a discovery screen with two separated tabs. Users lists the people you follow and the people who follow you, with a Follow or Unfollow and a Chat button on each. Groups lists the whole ranking so you can join the ones you haven't. There's a search box on both.
 - **Profile.** Settings has your name, bio, gender and avatar, saved back to your account through `/api/users/update`.
 - **Your own logo and title.** The workspace name and an app logo are both editable in Settings and kept on the device.
