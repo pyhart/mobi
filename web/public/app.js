@@ -137,7 +137,7 @@ function renderHome() {
   if ($("#q").value.trim()) return;
   const box = $("#results"); const l = libStore();
   const saved = Object.values(l.saved), recent = l.recent || [];
-  if (!saved.length && !recent.length) { box.className = "grid"; box.innerHTML = '<p class="muted">Search a novel to start. The ones you open or save land here in your library.</p>'; return; }
+  if (!saved.length && !recent.length) { box.className = "grid"; box.innerHTML = '<p class="muted empty">Search a novel to get started.</p>'; return; }
   box.className = ""; box.innerHTML = "";
   if (saved.length) box.appendChild(libSection("Saved", saved, "saved"));
   if (recent.length) box.appendChild(libSection("Recently read", recent, "recent"));
@@ -160,7 +160,9 @@ let qt; $("#q").addEventListener("input", () => { clearTimeout(qt); qt = setTime
 function openNovel(n) {
   novel = n;
   $("#n-title").textContent = n.title;
-  $("#n-author").textContent = n.author || "";
+  const au = $("#n-author"); au.textContent = n.author || "";
+  au.classList.toggle("link", !!n.authorId);
+  au.onclick = n.authorId ? () => openUser({ id: n.authorId, name: n.author }) : null;
   $("#n-cover").style.backgroundImage = n.cover ? `url('${n.cover}')` : "";
   $("#n-meta").innerHTML = `<span class="chip">${n.episodes} pages</span><span class="chip">${(n.watch || 0).toLocaleString()} reads</span>${n.isEnd ? '<span class="chip ok">completed</span>' : ""}`;
   $("#n-desc").textContent = n.description || "";
@@ -185,6 +187,18 @@ $("#n-like").addEventListener("click", async () => {
 $("#n-follow").addEventListener("click", async () => {
   const r = await api("/api/follow", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: novel.authorId }) });
   toast(r.ok ? "following" : "could not follow");
+});
+$("#n-likeall").addEventListener("click", async () => {
+  const btn = $("#n-likeall"); btn.disabled = true; const label = btn.lastChild; const prev = label.textContent;
+  label.textContent = " Liking all pages...";
+  const r = await api("/api/like-all", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contentId: novel.id, episode: novel.firstEpisodeId }) });
+  label.textContent = prev; btn.disabled = false;
+  toast(r.ok ? `liked ${r.liked || 0} pages` : "could not like all" + (r.msg ? ": " + r.msg : ""));
+});
+$("#n-report").addEventListener("click", async () => {
+  if (!confirm("Report this title?")) return;
+  const r = await api("/api/report", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contentId: novel.id }) });
+  toast(r.ok ? "reported" : "could not report" + (r.msg ? ": " + r.msg : ""));
 });
 
 async function loadComments() {
@@ -481,39 +495,102 @@ function switchDisc(tab) {
   if (tab === "users") loadDiscUsers("follows"); else loadDiscGroups();
 }
 $$(".dtab").forEach((b) => b.addEventListener("click", () => switchDisc(b.dataset.disc)));
-$$(".sst").forEach((b) => b.addEventListener("click", () => { $$(".sst").forEach((x) => x.classList.toggle("active", x === b)); loadDiscUsers(b.dataset.rel); }));
-$("#disc-q").addEventListener("input", () => filterDisc());
-
-let discUsers = [], discGroups = [];
+let discUsers = [], discGroups = [], discRel = "follows", discT;
+$$(".sst").forEach((b) => b.addEventListener("click", () => { $$(".sst").forEach((x) => x.classList.toggle("active", x === b)); discRel = b.dataset.rel; loadDiscUsers(discRel); }));
+$("#disc-q").addEventListener("input", () => {
+  if (!$("#disc-groups").classList.contains("hidden")) return renderDiscGroups();
+  if (discRel === "global") { clearTimeout(discT); discT = setTimeout(globalUserSearch, 400); }
+  else renderDiscUsers();
+});
 async function loadDiscUsers(rel) {
-  const box = $("#disc-users-list"); box.innerHTML = '<p class="muted">loading...</p>';
+  const box = $("#disc-users-list");
+  if (rel === "global") { if ($("#disc-q").value.trim()) return globalUserSearch(); box.innerHTML = '<p class="muted">Type a name to search all users.</p>'; discUsers = []; return; }
+  box.innerHTML = '<p class="muted">loading...</p>';
   const r = await api("/api/" + rel);
   discUsers = (r.users || []).map((u) => ({ ...u, rel }));
   renderDiscUsers();
 }
+async function globalUserSearch() {
+  const q = $("#disc-q").value.trim(); const box = $("#disc-users-list");
+  if (!q) { box.innerHTML = '<p class="muted">Type a name to search all users.</p>'; discUsers = []; return; }
+  box.innerHTML = '<p class="muted">searching...</p>';
+  const r = await api("/api/users/search?q=" + encodeURIComponent(q));
+  discUsers = (r.users || []).map((u) => ({ ...u, rel: "global" }));
+  renderDiscUsers();
+}
 function renderDiscUsers() {
   const box = $("#disc-users-list"); const q = $("#disc-q").value.trim().toLowerCase();
-  const list = discUsers.filter((u) => !q || (u.name || "").toLowerCase().includes(q));
-  if (!list.length) { box.innerHTML = '<p class="muted">nobody here yet.</p>'; return; }
+  const list = discRel === "global" ? discUsers : discUsers.filter((u) => !q || (u.name || "").toLowerCase().includes(q));
+  if (!list.length) { box.innerHTML = '<p class="muted">nobody here.</p>'; return; }
   box.innerHTML = "";
   list.forEach((u) => {
     const el = document.createElement("div"); el.className = "user-row";
-    el.innerHTML = `${avatar(u.name, u.image)}<div class="ri-main"><div class="ri-title">${esc(cleanName(u.name))}</div><div class="ri-sub">${u.following ? "following" : "not following"}</div></div>
+    el.innerHTML = `${avatar(u.name, u.image)}<div class="ri-main"><div class="ri-title">${esc(cleanName(u.name))}</div><div class="ri-sub">${esc(u.description || (u.following ? "following" : "tap to view"))}</div></div>
       <div class="u-actions">
         <button class="btn small" data-act="follow">${u.following ? "Unfollow" : "Follow"}</button>
         <button class="btn small primary" data-act="chat">Chat</button>
       </div>`;
-    el.querySelector('[data-act="follow"]').addEventListener("click", async () => {
+    el.querySelector(".ri-main").addEventListener("click", () => openUser(u));
+    el.querySelector(".avatar").addEventListener("click", () => openUser(u));
+    el.querySelector('[data-act="follow"]').addEventListener("click", async (e) => {
+      e.stopPropagation();
       const r = await api("/api/follow", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: u.id, unfollow: u.following }) });
       if (r.ok) { u.following = !u.following; toast(u.following ? "following" : "unfollowed"); renderDiscUsers(); } else toast("failed");
     });
-    el.querySelector('[data-act="chat"]').addEventListener("click", () => {
+    el.querySelector('[data-act="chat"]').addEventListener("click", (e) => {
+      e.stopPropagation();
       const conv = upsertChat({ id: "u_" + u.id, name: u.name, image: u.image, kind: "user", userId: u.id, at: Date.now() });
       openChat(conv, "chats");
     });
     box.appendChild(el);
   });
 }
+
+/* user / author profile */
+let curUser = null, upRel = "follows";
+async function openUser(u) {
+  if (!u || !u.id) { toast("no profile for this user"); return; }
+  curUser = { id: u.id, name: cleanName(u.name), image: u.image, following: !!u.following, lists: {} };
+  const av = $("#up-avatar"); av.style.backgroundImage = u.image ? `url('${u.image}')` : ""; av.textContent = u.image ? "" : initial(u.name);
+  $("#up-name").textContent = curUser.name;
+  $("#up-bio").textContent = u.description || "";
+  $("#up-stats").innerHTML = "";
+  $("#up-follow").textContent = curUser.following ? "Unsubscribe" : "Subscribe";
+  $$(".ust").forEach((x, i) => x.classList.toggle("active", i === 0)); upRel = "follows";
+  $("#up-list").innerHTML = '<p class="muted">loading...</p>';
+  setView("user", history[history.length - 1] || "discovery");
+  const r = await api("/api/user?userId=" + encodeURIComponent(u.id));
+  if (r.profile) {
+    if (r.profile.image) { av.style.backgroundImage = `url('${r.profile.image}')`; av.textContent = ""; }
+    if (r.profile.bio) $("#up-bio").textContent = r.profile.bio;
+    curUser.following = r.profile.following; $("#up-follow").textContent = curUser.following ? "Unsubscribe" : "Subscribe";
+  }
+  curUser.lists = { follows: r.follows || [], followers: r.followers || [], topics: r.topics || [] };
+  $("#up-stats").innerHTML = `<span><b>${curUser.lists.follows.length}</b> following</span><span><b>${curUser.lists.followers.length}</b> followers</span><span><b>${curUser.lists.topics.length}</b> topics</span>`;
+  renderUpList();
+}
+function renderUpList() {
+  const box = $("#up-list"); const list = (curUser.lists || {})[upRel] || [];
+  box.className = "rowlist";
+  if (!list.length) { box.innerHTML = '<p class="muted">nothing here.</p>'; return; }
+  box.innerHTML = "";
+  list.forEach((u) => {
+    const el = document.createElement("div"); el.className = "rowitem";
+    el.innerHTML = `${avatar(u.name, u.image)}<div class="ri-main"><div class="ri-title">${esc(cleanName(u.name || u.id))}</div></div>`;
+    if (u.id) el.addEventListener("click", () => openUser(u));
+    box.appendChild(el);
+  });
+}
+$$(".ust").forEach((b) => b.addEventListener("click", () => { $$(".ust").forEach((x) => x.classList.toggle("active", x === b)); upRel = b.dataset.up; renderUpList(); }));
+$("#up-follow").addEventListener("click", async () => {
+  const r = await api("/api/follow", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: curUser.id, unfollow: curUser.following }) });
+  if (r.ok) { curUser.following = !curUser.following; $("#up-follow").textContent = curUser.following ? "Unsubscribe" : "Subscribe"; toast(curUser.following ? "subscribed" : "unsubscribed"); } else toast("failed");
+});
+$("#up-chat").addEventListener("click", () => { const c = upsertChat({ id: "u_" + curUser.id, name: curUser.name, image: curUser.image, kind: "user", userId: curUser.id, at: Date.now() }); openChat(c, "chats"); });
+$("#up-block").addEventListener("click", async () => {
+  const r = await api("/api/block", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: curUser.id }) });
+  toast(r.ok ? "blocked" : "could not block" + (r.msg ? ": " + r.msg : ""));
+});
 async function loadDiscGroups() {
   const box = $("#disc-groups"); box.innerHTML = '<p class="muted">loading ranking...</p>';
   const r = await api("/api/groups");
@@ -554,7 +631,23 @@ function loadSettings() {
     if (ME.gender != null) $("#pf-gender").value = String(ME.gender);
     const a = $("#pf-avatar"); if (ME.image) { a.style.backgroundImage = `url('${ME.image}')`; a.textContent = ""; } else a.textContent = initial(ME.name);
   });
+  loadReward();
 }
+function loadReward() {
+  const st = $("#reward-state"); const btn = $("#reward-take");
+  st.textContent = "checking...";
+  api("/api/coupon").then((r) => {
+    if (!r.ok) { st.textContent = r.msg || "sign in to collect your daily reward"; btn.disabled = true; return; }
+    if (r.taken) { st.textContent = "Collected today. Come back tomorrow."; btn.disabled = true; }
+    else { st.textContent = r.reward ? `Available: ${r.reward}` : "A reading coupon is waiting."; btn.disabled = false; }
+  });
+}
+$("#reward-take").addEventListener("click", async () => {
+  const btn = $("#reward-take"); btn.disabled = true;
+  const r = await api("/api/coupon/take", { method: "POST" });
+  if (r.ok) { toast(r.got ? `received ${r.got}` : "coupon received"); loadReward(); }
+  else { toast(r.msg || "could not collect"); btn.disabled = false; }
+});
 $$(".mode").forEach((m) => m.addEventListener("click", () => { store.set("mobi-mode", m.dataset.mode); $$(".mode").forEach((x) => x.classList.toggle("active", x === m)); toast(m.dataset.mode + " mode on"); }));
 $("#set-title").addEventListener("input", (e) => { store.set("mobi-title", e.target.value || "mobi"); applyBranding(); });
 $("#copy-tok").addEventListener("click", () => { navigator.clipboard?.writeText($("#tok").textContent); toast("copied"); });

@@ -3,10 +3,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { call } = require("../src/mt");
 const { login } = require("../src/login");
-const { searchNovels, getDetail } = require("../src/search");
+const { searchNovels, searchUsers, getDetail } = require("../src/search");
 const { trackRead } = require("../src/track");
 const { listComments, postComment, replyComment } = require("../src/comments");
-const { likeContent, followUser, unfollowUser } = require("../src/social");
+const { likeContent, followUser, unfollowUser, blockUser, reportContent, userProfile, followersOf, followsOf, topicsOf, dailyCoupon, takeDailyCoupon } = require("../src/social");
 const { getProfile, updateFields } = require("../src/profile");
 const { getToken, sessionInfo, saveToken, clearToken } = require("../src/session");
 
@@ -215,6 +215,57 @@ const routes = {
     const r = await call("/api/feeds/sendMessage", { _token: token }, body);
     let j = {}; try { j = JSON.parse(r.body); } catch {}
     sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "" });
+  },
+  "GET /api/users/search": async (req, res) => {
+    const q = new URL(req.url, "http://x").searchParams.get("q") || "";
+    if (!q) return sendJson(res, 200, { users: [] });
+    try { sendJson(res, 200, { users: await searchUsers(q) }); }
+    catch (e) { sendJson(res, 200, { users: [], error: e.message }); }
+  },
+  "GET /api/user": async (req, res) => {
+    const id = new URL(req.url, "http://x").searchParams.get("userId");
+    if (!id) return sendJson(res, 400, { error: "userId required" });
+    const [profile, followers, follows, topics] = await Promise.all([
+      userProfile(id), followersOf(id), followsOf(id), topicsOf(id),
+    ]);
+    sendJson(res, 200, { profile, followers, follows, topics });
+  },
+  "POST /api/block": async (req, res) => {
+    const { userId } = await readBody(req);
+    if (!userId) return sendJson(res, 400, { error: "userId required" });
+    sendJson(res, 200, await blockUser(userId));
+  },
+  "POST /api/report": async (req, res) => {
+    const { contentId, reason } = await readBody(req);
+    if (!contentId) return sendJson(res, 400, { error: "contentId required" });
+    sendJson(res, 200, await reportContent(contentId, reason || ""));
+  },
+  "GET /api/coupon": async (req, res) => {
+    try {
+      const d = await dailyCoupon();
+      sendJson(res, 200, { ok: true, taken: !!d.received, reward: d.count ? `${d.count} reading coupon${d.count > 1 ? "s" : ""}` : "" });
+    } catch (e) { sendJson(res, 200, { ok: false, msg: e.message }); }
+  },
+  "POST /api/coupon/take": async (req, res) => {
+    const r = await takeDailyCoupon();
+    const d = (r && r.raw && (r.raw.data || r.raw)) || {};
+    sendJson(res, 200, { ok: !!r.ok, msg: r.msg || "", got: d.count || d.coupon_count ? `${d.count || d.coupon_count} coupon(s)` : "" });
+  },
+  "POST /api/like-all": async (req, res) => {
+    const { contentId, episode, max } = await readBody(req);
+    if (!contentId || !episode) return sendJson(res, 400, { error: "contentId and episode required" });
+    let ep = episode, liked = 0, tried = 0;
+    const cap = Math.min(Number(max) || 50, 200);
+    for (let i = 0; i < cap && ep; i++) {
+      tried++;
+      const lr = await likeContent(contentId, ep);
+      if (lr.ok) liked++;
+      const pg = await fetchPage(ep);
+      if (!pg.nextId) break;
+      ep = pg.nextId;
+      await sleep(300);
+    }
+    sendJson(res, 200, { ok: liked > 0, liked, tried });
   },
 };
 

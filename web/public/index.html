@@ -62,7 +62,9 @@
             <button id="n-speed" class="btn">Speed read</button>
             <button id="n-save" class="btn"><span class="ic" data-icon="bookmark"></span> Save</button>
             <button id="n-like" class="btn"><span class="ic" data-icon="heart"></span> Like</button>
+            <button id="n-likeall" class="btn"><span class="ic" data-icon="heart"></span> Like all pages</button>
             <button id="n-follow" class="btn hidden"><span class="ic" data-icon="plus"></span> Follow author</button>
+            <button id="n-report" class="btn danger">Report</button>
           </div>
         </div>
       </div>
@@ -175,12 +177,37 @@
       </div>
       <div id="disc-users" class="disc-pane">
         <div class="disc-subtabs">
-          <button class="sst active" data-rel="follows">Following</button>
+          <button class="sst active" data-rel="follows">Subscriptions</button>
           <button class="sst" data-rel="followers">Followers</button>
+          <button class="sst" data-rel="global">Search all</button>
         </div>
         <div id="disc-users-list"></div>
       </div>
       <div id="disc-groups" class="disc-pane hidden"></div>
+    </section>
+
+    <section id="view-user" class="view hidden">
+      <div class="user-profile">
+        <div class="up-head">
+          <span class="avatar xl" id="up-avatar"></span>
+          <div class="up-info">
+            <h1 id="up-name"></h1>
+            <p id="up-bio" class="muted"></p>
+            <div id="up-stats" class="up-stats"></div>
+          </div>
+        </div>
+        <div class="up-actions">
+          <button id="up-follow" class="btn primary">Subscribe</button>
+          <button id="up-chat" class="btn">Chat</button>
+          <button id="up-block" class="btn danger">Block</button>
+        </div>
+        <div class="disc-subtabs up-tabs">
+          <button class="ust active" data-up="follows">Following</button>
+          <button class="ust" data-up="followers">Followers</button>
+          <button class="ust" data-up="topics">Topics</button>
+        </div>
+        <div id="up-list"></div>
+      </div>
     </section>
 
     <section id="view-settings" class="view hidden">
@@ -224,6 +251,14 @@
           </div>
         </div>
         <p class="muted">The logo is stored on this device. Cloud sync comes later.</p>
+      </div>
+
+      <div class="panel">
+        <h2>Daily reward</h2>
+        <div class="reward-row">
+          <div><div id="reward-state" class="muted">checking...</div></div>
+          <button id="reward-take" class="btn primary">Receive</button>
+        </div>
       </div>
 
       <div class="panel">

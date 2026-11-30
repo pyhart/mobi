@@ -16,7 +16,7 @@ async function post(path, fields) {
   const r = await call(path, auth(), form(fields));
   let j = {};
   try { j = JSON.parse(r.body); } catch {}
-  return { ok: j.status === "success", status: r.status, msg: j.message || "" };
+  return { ok: j.status === "success", status: r.status, msg: j.message || "", raw: j };
 }
 
 function likeContent(contentId, episodeId) {
@@ -35,7 +35,46 @@ function unfollowUser(userId, source = "mobi") {
   return post("/api/relationship/unFollow", { user_id: userId, source });
 }
 
-module.exports = { likeContent, unlikeContent, followUser, unfollowUser };
+function blockUser(userId) {
+  return post("/api/relationship/block", { user_id: userId });
+}
+
+function reportContent(contentId, reason = "") {
+  return post("/api/content/reportContentTitle", { content_id: contentId, reason });
+}
+
+async function getJson(path, extra = {}) {
+  const token = getToken();
+  const r = await call(path, token ? { _token: token, ...extra } : extra);
+  let j = {};
+  try { j = JSON.parse(r.body); } catch {}
+  return { status: r.status, j };
+}
+
+async function userProfile(userId) {
+  const { status, j } = await getJson("/api/users/info", { user_id: String(userId) });
+  const d = j.data || j;
+  return { status, id: d.id || userId, name: d.nickname || d.name, image: d.image_url || null, bio: d.biography || d.intro || "", following: !!d.is_following, worksCount: d.works_count };
+}
+
+async function userList(path, userId) {
+  const { j } = await getJson(path, { user_id: String(userId) });
+  return (Array.isArray(j.data) ? j.data : []).map((u) => ({ id: u.id || u.user_id, name: u.nickname || u.name || u.title, image: u.image_url || null, following: u.is_following !== false }));
+}
+const followersOf = (userId) => userList("/api/relationship/followers", userId);
+const followsOf = (userId) => userList("/api/relationship/follows", userId);
+const topicsOf = (userId) => userList("/api/topic/getUserFollows", userId);
+
+async function dailyCoupon() {
+  const { j } = await getJson("/api/activityDailyCoupon/index");
+  const d = j.data || j;
+  return { received: !!d.received || !!d.is_received, count: d.count || d.coupon_count || 0, raw: d };
+}
+function takeDailyCoupon() {
+  return post("/api/activityDailyCoupon/takeCoupons", {});
+}
+
+module.exports = { likeContent, unlikeContent, followUser, unfollowUser, blockUser, reportContent, userProfile, followersOf, followsOf, topicsOf, dailyCoupon, takeDailyCoupon };
 
 if (require.main === module) {
   const [, , cmd, ...rest] = process.argv;

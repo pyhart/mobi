@@ -198,6 +198,20 @@ input:focus{outline:2px solid var(--ink);outline-offset:1px;border-color:var(--i
 .user-row .ri-main{flex:1;min-width:0}
 .user-row .u-actions{display:flex;gap:8px}
 
+/* user/author profile */
+.avatar.xl{width:84px;height:84px;font-size:30px;border-radius:20px}
+.user-profile{max-width:860px;margin:0 auto}
+.up-head{display:flex;gap:18px;align-items:center;margin-bottom:16px}
+.up-info{min-width:0}
+.up-info h1{font-size:22px;margin-bottom:4px}
+.up-stats{display:flex;gap:18px;margin-top:10px;font-size:13px;color:var(--muted)}
+.up-stats b{color:var(--ink);font-weight:700}
+.up-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.up-tabs{max-width:380px}
+.ust{flex:1;border:0;background:transparent;padding:9px;border-radius:9px;font-weight:600;color:var(--muted);cursor:pointer;font-size:13px}
+.ust.active{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.reward-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+
 /* profile editor */
 .profile-row{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
 .avatar-edit{position:relative;cursor:pointer;flex:none}
