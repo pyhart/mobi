@@ -5,6 +5,9 @@ const { call } = require("../src/mt");
 const { login } = require("../src/login");
 const { searchNovels, getDetail } = require("../src/search");
 const { trackRead } = require("../src/track");
+const { listComments, postComment, replyComment } = require("../src/comments");
+const { likeContent, followUser, unfollowUser } = require("../src/social");
+const { getProfile, updateFields } = require("../src/profile");
 const { getToken, sessionInfo, saveToken, clearToken } = require("../src/session");
 
 const PORT = Number(process.env.PORT) || 8787;
@@ -124,6 +127,91 @@ const routes = {
     const { id, text } = await readBody(req);
     const token = getToken();
     const body = `conversation_id=${encodeURIComponent(id)}&type=2&title=${encodeURIComponent(text)}`;
+    const r = await call("/api/feeds/sendMessage", { _token: token }, body);
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "" });
+  },
+  "GET /api/comments": async (req, res) => {
+    const u = new URL(req.url, "http://x").searchParams;
+    try { sendJson(res, 200, { comments: await listComments(u.get("contentId"), u.get("episodeId"), Number(u.get("page")) || 0) }); }
+    catch (e) { sendJson(res, 200, { comments: [], error: e.message }); }
+  },
+  "POST /api/comments": async (req, res) => {
+    const { contentId, episodeId, content, commentId } = await readBody(req);
+    if (!contentId || !content) return sendJson(res, 400, { error: "contentId and content required" });
+    const r = commentId
+      ? await replyComment(contentId, episodeId, commentId, content)
+      : await postComment(contentId, episodeId, content);
+    sendJson(res, 200, r);
+  },
+  "POST /api/like": async (req, res) => {
+    const { contentId, episodeId } = await readBody(req);
+    sendJson(res, 200, await likeContent(contentId, episodeId));
+  },
+  "POST /api/follow": async (req, res) => {
+    const { userId, unfollow } = await readBody(req);
+    if (!userId) return sendJson(res, 400, { error: "userId required" });
+    sendJson(res, 200, unfollow ? await unfollowUser(userId) : await followUser(userId));
+  },
+  "GET /api/me": async (req, res) => {
+    const r = await getProfile();
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    const d = j.data || j;
+    sendJson(res, 200, { status: r.status, user: { id: d.id || d.user_id, name: d.nickname || d.name, image: d.image_url || d.imageUrl, gender: d.gender, bio: d.biography || d.bio || "" } });
+  },
+  "POST /api/me": async (req, res) => {
+    const fields = await readBody(req);
+    const allow = {};
+    if (fields.name != null) allow.nickname = fields.name;
+    if (fields.gender != null) allow.gender = String(fields.gender);
+    if (fields.bio != null) allow.biography = fields.bio;
+    if (fields.image != null) allow.image_url = fields.image;
+    const r = await updateFields(allow);
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "" });
+  },
+  "GET /api/groups/joined": async (req, res) => {
+    const token = getToken();
+    const r = await call("/api/feeds/getGroupChatList", token ? { _token: token } : {});
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    const out = [];
+    (Array.isArray(j.data) ? j.data : []).forEach((sec) => {
+      (Array.isArray(sec.list) ? sec.list : []).forEach((g) =>
+        out.push({ id: g.conversation_id, name: g.name, image: g.image_url || null, type: g.type }));
+    });
+    sendJson(res, 200, { groups: out });
+  },
+  "GET /api/follows": async (req, res) => {
+    const token = getToken();
+    const r = await call("/api/relationship/follows", token ? { _token: token } : {});
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    sendJson(res, 200, { users: (Array.isArray(j.data) ? j.data : []).map((u) => ({ id: u.id, name: u.nickname || u.name, image: u.image_url || null, following: u.is_following !== false })) });
+  },
+  "GET /api/followers": async (req, res) => {
+    const token = getToken();
+    const r = await call("/api/relationship/followers", token ? { _token: token } : {});
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    sendJson(res, 200, { users: (Array.isArray(j.data) ? j.data : []).map((u) => ({ id: u.id, name: u.nickname || u.name, image: u.image_url || null, following: !!u.is_following })) });
+  },
+  "GET /api/messages": async (req, res) => {
+    const u = new URL(req.url, "http://x").searchParams;
+    const id = u.get("conversationId");
+    if (!id) return sendJson(res, 400, { error: "conversationId required" });
+    const token = getToken();
+    const body = `conversation_id=${encodeURIComponent(id)}&min_id=${encodeURIComponent(u.get("minId") || "0")}`;
+    const r = await call("/api/feeds/syncMessage", { _token: token }, body);
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    const msgs = (Array.isArray(j.data) ? j.data : []).map((m) => ({
+      id: m.message_id || m.id, text: m.title || "", type: m.type,
+      fromUserId: m.from_user_id, at: m.created_at,
+    }));
+    sendJson(res, 200, { messages: msgs, status: r.status });
+  },
+  "POST /api/chat/send": async (req, res) => {
+    const { conversationId, text } = await readBody(req);
+    if (!conversationId || !text) return sendJson(res, 400, { error: "conversationId and text required" });
+    const token = getToken();
+    const body = `conversation_id=${encodeURIComponent(conversationId)}&type=2&title=${encodeURIComponent(text)}`;
     const r = await call("/api/feeds/sendMessage", { _token: token }, body);
     let j = {}; try { j = JSON.parse(r.body); } catch {}
     sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "" });

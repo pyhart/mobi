@@ -10,7 +10,7 @@
 
 <div id="auth" class="auth hidden">
   <div class="auth-card">
-    <div class="logo"><span class="ic" data-icon="notebook"></span><span id="auth-title">mobi</span></div>
+    <div class="logo"><span class="brand-mark" id="auth-mark"></span><span id="auth-title">mobi</span></div>
     <div class="tabs">
       <button class="tab active" data-authtab="signin">Sign in</button>
       <button class="tab" data-authtab="token">Token</button>
@@ -31,10 +31,11 @@
 <div id="app" class="app hidden">
   <header class="appbar">
     <button id="back-btn" class="icon-btn hidden" aria-label="Back"><span class="ic" data-icon="chevron-left"></span></button>
-    <div class="logo"><span class="ic" data-icon="notebook"></span><span id="brand">mobi</span></div>
+    <div class="logo"><span class="brand-mark" id="brand-mark"></span><span id="brand">mobi</span></div>
     <nav class="topnav">
       <button class="navbtn active" data-view="library" aria-label="Library"><span class="ic" data-icon="home"></span></button>
-      <button class="navbtn" data-view="groups" aria-label="Groups"><span class="ic" data-icon="live-chat"></span></button>
+      <button class="navbtn" data-view="chats" aria-label="Chats"><span class="ic" data-icon="live-chat"></span></button>
+      <button class="navbtn" data-view="groups" aria-label="Groups"><span class="ic" data-icon="user-check"></span></button>
       <button class="navbtn" data-view="settings" aria-label="Settings"><span class="ic" data-icon="settings"></span></button>
     </nav>
   </header>
@@ -59,8 +60,18 @@
           <div class="row">
             <button id="n-read" class="btn primary">Read</button>
             <button id="n-speed" class="btn">Speed read</button>
+            <button id="n-like" class="btn"><span class="ic" data-icon="user-check"></span> Like</button>
+            <button id="n-follow" class="btn hidden"><span class="ic" data-icon="plus"></span> Follow author</button>
           </div>
         </div>
+      </div>
+      <div class="comments">
+        <h2>Comments</h2>
+        <form id="c-form" class="composer">
+          <input id="c-input" placeholder="Write a comment..." maxlength="500" />
+          <button class="btn primary" type="submit"><span class="ic" data-icon="send"></span></button>
+        </form>
+        <div id="c-list" class="comment-list"></div>
       </div>
     </section>
 
@@ -82,9 +93,9 @@
       <div class="speed">
         <h1 id="sp-title"></h1>
         <div class="speed-controls">
-          <label>Pages<input type="number" id="sp-pages" min="1" value="100" /></label>
-          <label>Loops<input type="number" id="sp-loops" min="1" value="1" /></label>
-          <label class="check"><input type="checkbox" id="sp-count" checked /> Count as read</label>
+          <label>Reads<input type="number" id="sp-pages" min="1" value="100" /></label>
+          <label class="check"><input type="checkbox" id="sp-same" checked /> Same page (pump views)</label>
+          <label class="check"><input type="checkbox" id="sp-count" /> Also mark read</label>
         </div>
         <button id="sp-go" class="btn primary big">Start</button>
         <button id="sp-stop" class="btn big hidden">Stop</button>
@@ -98,9 +109,88 @@
       </div>
     </section>
 
-    <section id="view-groups" class="view hidden"><div id="groups" class="grid"></div></section>
+    <section id="view-chats" class="view hidden">
+      <div class="section-head">
+        <h1>Chats</h1>
+        <div class="head-actions">
+          <div class="viewtoggle" data-for="chats">
+            <button class="vt active" data-layout="grid" aria-label="Grid">▦</button>
+            <button class="vt" data-layout="list" aria-label="List">☰</button>
+          </div>
+          <button id="chats-add" class="icon-btn solid" aria-label="Find people"><span class="ic" data-icon="plus"></span></button>
+        </div>
+      </div>
+      <div id="chats-list"></div>
+    </section>
+
+    <section id="view-groups" class="view hidden">
+      <div class="section-head">
+        <h1>Groups</h1>
+        <div class="head-actions">
+          <div class="viewtoggle" data-for="groups">
+            <button class="vt active" data-layout="grid" aria-label="Grid">▦</button>
+            <button class="vt" data-layout="list" aria-label="List">☰</button>
+          </div>
+          <button id="groups-add" class="icon-btn solid" aria-label="Find groups"><span class="ic" data-icon="plus"></span></button>
+        </div>
+      </div>
+      <div id="groups-list"></div>
+    </section>
+
+    <section id="view-chat" class="view hidden">
+      <div class="chat">
+        <div class="chat-head">
+          <span class="avatar" id="chat-avatar"></span>
+          <div><div id="chat-name" class="chat-name"></div><div id="chat-sub" class="muted"></div></div>
+        </div>
+        <div id="chat-messages" class="messages"></div>
+        <form id="chat-form" class="composer">
+          <input id="chat-input" placeholder="Message..." autocomplete="off" />
+          <button class="btn primary" type="submit"><span class="ic" data-icon="send"></span></button>
+        </form>
+      </div>
+    </section>
+
+    <section id="view-discovery" class="view hidden">
+      <div class="disc-tabs">
+        <button class="dtab active" data-disc="users">Users</button>
+        <button class="dtab" data-disc="groups">Groups</button>
+      </div>
+      <div class="searchbar">
+        <span class="ic search-ic" data-icon="search"></span>
+        <input id="disc-q" placeholder="Search..." />
+      </div>
+      <div id="disc-users" class="disc-pane">
+        <div class="disc-subtabs">
+          <button class="sst active" data-rel="follows">Following</button>
+          <button class="sst" data-rel="followers">Followers</button>
+        </div>
+        <div id="disc-users-list"></div>
+      </div>
+      <div id="disc-groups" class="disc-pane hidden"></div>
+    </section>
 
     <section id="view-settings" class="view hidden">
+      <div class="panel">
+        <h2>Profile</h2>
+        <div class="profile-row">
+          <label class="avatar-edit" id="pf-avatar-wrap">
+            <span class="avatar lg" id="pf-avatar"></span>
+            <input type="file" id="pf-avatar-file" accept="image/*" hidden />
+            <span class="avatar-cam">Change</span>
+          </label>
+          <div class="profile-fields">
+            <label class="field">Display name<input id="pf-name" type="text" placeholder="Your name" /></label>
+            <label class="field">Bio<input id="pf-bio" type="text" placeholder="Short bio" /></label>
+            <label class="field">Gender
+              <select id="pf-gender"><option value="0">Not set</option><option value="1">Male</option><option value="2">Female</option></select>
+            </label>
+          </div>
+        </div>
+        <button id="pf-save" class="btn primary" style="margin-top:12px">Save profile</button>
+        <span id="pf-msg" class="inline-msg"></span>
+      </div>
+
       <div class="panel">
         <h2>Reading mode</h2>
         <div class="moderow">
@@ -108,14 +198,28 @@
           <button class="mode" data-mode="normal"><b>Normal</b><span>load pages while reading</span></button>
         </div>
       </div>
+
       <div class="panel">
-        <h2>Workspace</h2>
-        <label class="field">Name<input id="set-title" type="text" placeholder="mobi" /></label>
+        <h2>Appearance</h2>
+        <label class="field">Workspace name<input id="set-title" type="text" placeholder="mobi" /></label>
+        <div class="logo-row">
+          <span class="brand-mark lg" id="logo-preview"></span>
+          <div class="logo-actions">
+            <label class="btn small" for="logo-file">Upload logo</label>
+            <input type="file" id="logo-file" accept="image/*" hidden />
+            <button id="logo-clear" class="btn small">Remove</button>
+          </div>
+        </div>
+        <p class="muted">The logo is stored on this device. Cloud sync comes later.</p>
       </div>
+
       <div class="panel">
         <h2>Account</h2>
         <div class="tokenbox"><code id="tok"></code><button id="copy-tok" class="btn small">Copy</button></div>
-        <button id="logout" class="btn danger" style="margin-top:12px"><span class="ic" data-icon="logout"></span> Log out</button>
+        <div class="row" style="margin-top:12px">
+          <button id="export-chats" class="btn small">Export chats</button>
+          <button id="logout" class="btn danger"><span class="ic" data-icon="logout"></span> Log out</button>
+        </div>
       </div>
     </section>
   </main>

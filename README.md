@@ -182,7 +182,20 @@ npm run web
 
 It prints an address like `http://localhost:8787`. Open that in any browser and you sign in once, then search a novel by name. Results come back as a grid of cover tiles with their page counts, and tapping one opens the novel page: cover, author, how many pages, how many reads, and the description. From there you read.
 
-Reading has two modes, and the one that matters is the default. In **Turbo** mode the page loads no images and no text at all. It just fires the read requests as fast as the server allows and counts them, with a progress bar and three numbers: pages done, pages per second, and seconds elapsed. That's the whole point of it, the reading counts without dragging a single picture over the wire, which is both faster and sidesteps pulling down anything licensed. **Normal** mode is the toggle in Settings for when you'd rather it walk the pages one at a time with Prev and Next. The mode switch, the workspace name (the title in the corner is yours to rename), and your access_token all live in Settings.
+Reading has two modes, and the one that matters is the default. In **Turbo** mode the page loads no images and no text at all. It just fires the read requests as fast as the server allows and counts them, with a progress bar and three numbers: reads done, reads per second, and seconds elapsed. That's the whole point of it, the reading counts without dragging a single picture over the wire, which is both faster and sidesteps pulling down anything licensed. By default it keeps hitting the **same page** until it reaches the number you set, so if you type 100 it makes 100 real reads of that one page and the novel's own read count climbs with each one. Untick "same page" and it walks real episodes instead. **Normal** mode is the toggle in Settings for when you'd rather it walk the pages one at a time with Prev and Next.
+
+### More than a reader
+
+Once the signed calls were all working in the browser, the rest of the app is just screens on top of them, so the page does most of what the real app does:
+
+- **Comments.** Open a novel and the comments load under it. You can post one and reply to any of them. These are `/api/comments/index`, `/api/comments/create` and `/api/comments/reply`, and they work live.
+- **Like.** The Like button on a novel hits `/api/content/like`.
+- **Chats and Groups, kept apart.** Groups shows the groups you are actually in (`/api/feeds/getGroupChatList`), and opening one pulls the real message history (`/api/feeds/syncMessage`) and lets you send. Chats is for one-to-one conversations. Both default to showing only what you're already in, and each has a grid or list view.
+- **The + button** opens a discovery screen with two separated tabs. Users lists the people you follow and the people who follow you, with a Follow or Unfollow and a Chat button on each. Groups lists the whole ranking so you can join the ones you haven't. There's a search box on both.
+- **Profile.** Settings has your name, bio, gender and avatar, saved back to your account through `/api/users/update`.
+- **Your own logo and title.** The workspace name and an app logo are both editable in Settings and kept on the device.
+
+Chats are saved on the device as you go, groups and one-to-one alike, so a conversation isn't lost between visits and can be exported to a file from Settings. Pulling older history straight from the server and syncing to the cloud are the next step, not this one.
 
 The icons are my own signature set, inlined so they take the page's colour, and the layout reflows down to a phone screen. The server is just `web/server.js` wrapping the same functions the CLI uses, and `web/public` is plain HTML, CSS and one JS file. No build step, nothing to compile, which is the point: it has to start anywhere Node runs.
 
@@ -225,6 +238,8 @@ The token is saved per device in `.mt-session.json`, so you sign in once on each
 | `src/verify.js` | quick check that the signing is working |
 | `src/profile.js` | read and edit your own profile |
 | `src/search.js` | search novels by name, returns titles, page counts and a start episode |
+| `src/comments.js` | list, post and reply to comments on a novel |
+| `src/social.js` | like a novel, follow and unfollow a user |
 | `web/server.js` | tiny zero-dependency web server wrapping the same functions |
 | `web/public/` | the browser UI: one html, one css, one js file |
 | `src/groups.js` | list the ranking, join groups, send messages |

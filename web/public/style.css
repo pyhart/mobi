@@ -117,11 +117,104 @@ input:focus{outline:2px solid var(--ink);outline-offset:1px;border-color:var(--i
 
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:11px;font-size:13px;box-shadow:var(--shadow);z-index:50}
 
+/* brand mark / logo */
+.brand-mark{width:24px;height:24px;border-radius:7px;background:var(--ink) center/cover no-repeat;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:13px;flex:none}
+.brand-mark.lg{width:52px;height:52px;border-radius:12px;font-size:22px}
+.auth-card .brand-mark{width:30px;height:30px}
+
+/* section head + toggles */
+.section-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;gap:12px}
+.section-head h1{font-size:22px}
+.head-actions{display:flex;align-items:center;gap:8px}
+.viewtoggle{display:flex;background:var(--line2);border-radius:9px;padding:3px}
+.vt{border:0;background:transparent;width:30px;height:28px;border-radius:7px;cursor:pointer;color:var(--muted);font-size:14px;line-height:1}
+.vt.active{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.icon-btn.solid{background:var(--ink);color:#fff;border-color:var(--ink)}
+.icon-btn.solid:hover{background:#000;color:#fff}
+
+/* list layout (compact rows) */
+.rowlist{display:flex;flex-direction:column;gap:2px}
+.rowitem{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:12px;cursor:pointer;transition:.12s}
+.rowitem:hover{background:var(--line2)}
+.rowitem .avatar{flex:none}
+.rowitem .ri-main{flex:1;min-width:0}
+.rowitem .ri-title{font-weight:600;color:var(--ink);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rowitem .ri-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* avatars */
+.avatar{width:44px;height:44px;border-radius:50%;background:var(--line2) center/cover no-repeat;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);font-weight:700;font-size:16px;overflow:hidden}
+.avatar.lg{width:64px;height:64px;font-size:22px}
+.avatar.sm{width:34px;height:34px;font-size:13px}
+
+/* tile avatar variant for grid */
+.tile .cover.round{border-radius:50%;aspect-ratio:1}
+
+/* joined / status badges */
+.badge{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--line2);color:var(--muted)}
+.badge.joined{background:#e7f4ec;color:var(--ok)}
+
+/* empty state */
+.empty{text-align:center;color:var(--muted);padding:48px 16px}
+.empty b{display:block;color:var(--ink);font-size:15px;margin-bottom:4px}
+.empty .btn{margin-top:14px}
+
+/* comments */
+.comments{margin-top:26px;border-top:1px solid var(--line);padding-top:20px}
+.comments h2{font-size:17px;margin-bottom:12px}
+.composer{display:flex;gap:8px;margin-bottom:16px}
+.composer input{flex:1}
+.composer .btn{padding:10px 14px}
+.composer .btn .ic{width:18px;height:18px}
+.comment-list{display:flex;flex-direction:column;gap:14px}
+.comment{display:flex;gap:11px}
+.comment .ri-main{flex:1;min-width:0}
+.comment .c-user{font-weight:600;color:var(--ink);font-size:13.5px}
+.comment .c-text{font-size:14px;color:var(--text);margin:2px 0 4px;word-break:break-word}
+.comment .c-actions{display:flex;gap:14px}
+.comment .c-actions button{border:0;background:transparent;color:var(--muted);font-size:12px;cursor:pointer;padding:0}
+.comment .c-actions button:hover{color:var(--ink)}
+.reply-box{display:flex;gap:8px;margin-top:8px}
+
+/* chat view */
+.chat{max-width:720px;margin:0 auto;display:flex;flex-direction:column;height:calc(100vh - 120px)}
+.chat-head{display:flex;align-items:center;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.chat-name{font-weight:700;color:var(--ink);font-size:16px}
+.messages{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:4px 2px}
+.bubble{max-width:74%;padding:9px 13px;border-radius:15px;font-size:14px;line-height:1.4;word-break:break-word}
+.bubble.them{align-self:flex-start;background:var(--line2);color:var(--text);border-bottom-left-radius:5px}
+.bubble.me{align-self:flex-end;background:var(--ink);color:#fff;border-bottom-right-radius:5px}
+.bubble.sys{align-self:center;background:transparent;color:var(--muted);font-size:12px;max-width:90%;text-align:center}
+.chat .composer{margin-top:12px;margin-bottom:0}
+
+/* discovery */
+.disc-tabs,.disc-subtabs{display:flex;gap:6px;background:var(--line2);padding:4px;border-radius:11px;margin-bottom:14px}
+.disc-subtabs{max-width:260px}
+.dtab,.sst{flex:1;border:0;background:transparent;padding:9px;border-radius:9px;font-weight:600;color:var(--muted);cursor:pointer;font-size:13px}
+.dtab.active,.sst.active{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.user-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px}
+.user-row:hover{background:var(--line2)}
+.user-row .ri-main{flex:1;min-width:0}
+.user-row .u-actions{display:flex;gap:8px}
+
+/* profile editor */
+.profile-row{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+.avatar-edit{position:relative;cursor:pointer;flex:none}
+.avatar-cam{position:absolute;left:0;right:0;bottom:0;text-align:center;font-size:10px;font-weight:700;color:#fff;background:rgba(17,17,17,.6);border-radius:0 0 12px 12px;padding:2px 0}
+.avatar-edit .avatar{width:64px;height:64px;border-radius:12px}
+.profile-fields{flex:1;min-width:220px;display:flex;flex-direction:column;gap:10px}
+select{font:inherit;font-size:14px;padding:11px 13px;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--text);width:100%}
+.inline-msg{margin-left:12px;font-size:13px;color:var(--muted)}
+
+/* logo row */
+.logo-row{display:flex;align-items:center;gap:14px;margin:12px 0}
+.logo-actions{display:flex;gap:8px}
+
 @media(max-width:620px){
   .content{padding:14px}
   .cover-lg{width:140px}
   .novel-info h1{font-size:20px}
   .bignum span{font-size:24px}
   .grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px}
+  .chat{height:calc(100vh - 100px)}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}

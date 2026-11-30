@@ -14,13 +14,34 @@ One thing worth knowing: for a POST, the action fields are usually in a plain fo
 
 | What | Method | Endpoint | Fields |
 |---|---|---|---|
-| Read your profile | GET | `/api/users/info` | `_token` |
-| Update profile | POST | `/api/users/update` | any of `nickname`, `gender` (0/1/2), `image_url` |
+| Read your own profile | GET | `/api/users/profile` | `_token` (confirmed, returns `id`, `nickname`, `image_url`, `gender`, `email`) |
+| Read another user | GET | `/api/users/info` | `_token`, `user_id` (without `user_id` it answers `params error`) |
+| Update profile | POST | `/api/users/update` | any of `nickname`, `gender` (0/1/2), `image_url`, `biography` |
 | Upload an image | POST | `/api/common/uploadImage` | multipart, part name `image`, returns an `image_url` |
 | Change password | POST | `/api/users/updatePassword` | `_token`, old and new password |
 | Settings | POST | `/api/users/updateSettings` | setting values |
 
-Changing your avatar is two steps. Upload the file to `uploadImage`, it gives back an `image_url`, then send that url to `users/update`. Name and gender are single fields sent to `users/update`. That endpoint just takes whatever fields you pass it.
+`/api/users/profile` is your own profile; `/api/users/info` is for looking up someone else and needs their `user_id`. I mixed those two up at first and got a `params error` until I switched the self call to `profile`.
+
+Changing your avatar is two steps. Upload the file to `uploadImage`, it gives back an `image_url`, then send that url to `users/update`. Name, bio and gender are single fields sent to `users/update`. That endpoint just takes whatever fields you pass it.
+
+## Comments, likes and follows (runnable)
+
+These are plain signed POSTs, same shape as a group message. All four are confirmed live on my own account (HTTP 200).
+
+| What | Method | Endpoint | Fields |
+|---|---|---|---|
+| List comments | GET | `/api/comments/index` | `content_id`, `episode_id`, `limit`, `page` |
+| Post a comment | POST | `/api/comments/create` | `content_id`, `episode_id`, `content` |
+| Reply to a comment | POST | `/api/comments/reply` | `content_id`, `episode_id`, `comment_id`, `content` |
+| Like a novel | POST | `/api/content/like` | `content_id`, `episode_id` (optional `emoji_id`) |
+| Unlike | POST | `/api/content/unlike` | `content_id`, `episode_id` |
+| Follow a user | POST | `/api/relationship/follow` | `user_id`, `source` |
+| Unfollow | POST | `/api/relationship/unFollow` | `user_id`, `source` |
+| Who I follow | GET | `/api/relationship/follows` | `_token` (returns users with `id`, `nickname`, `image_url`, `is_following`) |
+| Who follows me | GET | `/api/relationship/followers` | `_token` |
+
+The comment params come straight from the comment input class (`vp/a.java`): it builds a form body of the base ids plus `content`, and posts it through a POST helper. I read that out of the code, then posted a real comment and a real reply and both came back `success`. `src/comments.js` and `src/social.js` are the two small modules.
 
 ## Messaging and groups (runnable)
 
@@ -28,16 +49,19 @@ Chat lives under `/api/feeds/`. It's a sync model: you pull with a cursor, and t
 
 | What | Method | Endpoint | Fields |
 |---|---|---|---|
-| List conversations | POST | `/api/feeds/syncConversation` | cursor |
-| Pull messages | POST | `/api/feeds/syncMessage` | `limit`, `days` to pull; `conversation_id`, `min_id` for one chat |
+| My joined groups | GET | `/api/feeds/getGroupChatList` | `_token` (confirmed, returns sections with `conversation_id`, `name`, `image_url`) |
+| Pull messages | POST | `/api/feeds/syncMessage` | `conversation_id`, `min_id` for one chat (confirmed) |
+| List conversations | POST | `/api/feeds/syncConversation` | needs a cursor/param I have not pinned down; a bare call answers `Permission denied` |
 | Send a message | POST | `/api/feeds/sendMessage` | `conversation_id`, `type`, `title` (confirmed) |
 | Conversation info | GET | `/api/feeds/getConversationInfo` | `conversation_id` |
 | Member list | GET | `/api/feeds/getParticipants` | `conversation_id` |
 | Mark as read | POST | `/api/feeds/markRead` | `conversation_id` |
 | Join a group | POST | `/api/feeds/join` | `conversation_id`, `remarks` (confirmed) |
-| Group ranking | GET | `/api/groupChat/groupChatRank` | none, returns the ranked list |
+| Group ranking (all groups) | GET | `/api/groupChat/groupChatRank` | none, returns the ranked list |
 
-Two confirmed from my own capture:
+`getGroupChatList` is the authoritative "groups I'm in" list and `groupChatRank` is "all groups ranked", so the two together give you joined vs available. Pulling one chat's history is `syncMessage` with `conversation_id` and `min_id=0`, confirmed live: it returns each message with `from_user_id`, `title` (the text) and `type` (type 1 is a system line like the join notice). A one-to-one DM needs a conversation id I could not derive from read-only calls; that is the one chat piece still to capture.
+
+Two more confirmed from my own capture:
 
 - Sending a text message is `POST /api/feeds/sendMessage` with `conversation_id=gc_258378&type=2&title=hi`. A plain text message is `type=2` and the text goes in `title`. Other types are for images and stickers, which I didn't capture.
 - Joining is `POST /api/feeds/join` with `conversation_id=gc_149375&remarks=`. A group id has the shape `gc_149375`.

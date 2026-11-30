@@ -1,16 +1,15 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { call } = require("./mt");
+const { getToken } = require("./session");
 
-const TOKEN = process.env.MT_TOKEN;
-if (!TOKEN) {
-  console.error("Set MT_TOKEN to your own account's access_token first.");
-  process.exit(1);
-}
-const auth = () => ({ _token: TOKEN });
+const auth = () => {
+  const token = getToken();
+  return token ? { _token: token } : {};
+};
 
 async function getProfile() {
-  return call("/api/users/info", auth());
+  return call("/api/users/profile", auth());
 }
 
 async function updateFields(fields) {
