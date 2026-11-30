@@ -1,0 +1,214 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const { call } = require("./mt");
+const { getToken } = require("./session");
+
+const STATE_FILE = path.join(__dirname, "..", ".mt-autograb.json");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const auth = () => {
+  const token = getToken();
+  return token ? { _token: token } : {};
+};
+
+function parseJson(body) {
+  try { return JSON.parse(body); } catch { return {}; }
+}
+
+async function boxList() {
+  const r = await call("/api/treasureBox/list", auth());
+  return parseJson(r.body);
+}
+
+async function boxDetail(id, page) {
+  const r = await call("/api/treasureBox/detail", Object.assign(auth(), { id: String(id), page: String(page || 0) }));
+  return parseJson(r.body);
+}
+
+async function boxOpen(id, conversationId) {
+  const body = `id=${encodeURIComponent(id)}&conversation_id=${encodeURIComponent(conversationId || "")}`;
+  const r = await call("/api/treasureBox/open", auth(), body);
+  return parseJson(r.body);
+}
+
+async function receiveRewards() {
+  const r = await call("/api/treasureBox/receiveRewards", auth(), "");
+  return parseJson(r.body);
+}
+
+async function groupChatList() {
+  const r = await call("/api/feeds/getGroupChatList", auth());
+  const j = parseJson(r.body);
+  const out = [];
+  (Array.isArray(j.data) ? j.data : []).forEach((sec) => {
+    (Array.isArray(sec.list) ? sec.list : []).forEach((g) => out.push({ id: g.conversation_id, name: g.name }));
+  });
+  return out;
+}
+
+async function syncMessages(conversationId, minId) {
+  const body = `conversation_id=${encodeURIComponent(conversationId)}&min_id=${encodeURIComponent(minId || 0)}`;
+  const r = await call("/api/feeds/syncMessage", auth(), body);
+  const j = parseJson(r.body);
+  return Array.isArray(j.data) ? j.data : [];
+}
+
+function deepFindBoxId(node, seen) {
+  if (!node || typeof node !== "object") return null;
+  seen = seen || new Set();
+  if (seen.has(node)) return null;
+  seen.add(node);
+  for (const [k, v] of Object.entries(node)) {
+    if (k === "treasure_box_id" && v != null && String(v).length) return String(v);
+    if (typeof v === "string" && v.length > 1 && (v[0] === "{" || v[0] === "[")) {
+      const sub = deepFindBoxId(parseJson(v), seen);
+      if (sub) return sub;
+    }
+    if (v && typeof v === "object") { const sub = deepFindBoxId(v, seen); if (sub) return sub; }
+  }
+  return null;
+}
+
+function findBoxesInMessages(msgs) {
+  const found = [];
+  let maxId = 0;
+  msgs.forEach((m) => {
+    const mid = Number(m.message_id || m.id || 0);
+    if (mid > maxId) maxId = mid;
+    const boxId = deepFindBoxId(m);
+    if (boxId) found.push({ boxId, messageId: mid });
+  });
+  return { found, maxId };
+}
+
+const defaults = { enabled: false, strategy: "last", lastGrab: null, log: [] };
+let state = Object.assign({}, defaults);
+const minIds = {};
+const handled = new Set();
+const watching = new Set();
+let runtime = { watchingCount: 0, scanning: false };
+let loopTimer = null;
+
+function loadState() {
+  try { state = Object.assign({}, defaults, JSON.parse(fs.readFileSync(STATE_FILE, "utf8"))); }
+  catch { state = Object.assign({}, defaults); }
+  if (!Array.isArray(state.log)) state.log = [];
+}
+
+function saveState() {
+  try { fs.writeFileSync(STATE_FILE, JSON.stringify({ enabled: state.enabled, strategy: state.strategy, lastGrab: state.lastGrab, log: state.log.slice(0, 20) }, null, 2)); } catch {}
+}
+
+function pushLog(entry) {
+  state.log.unshift(Object.assign({ at: new Date().toISOString() }, entry));
+  state.log = state.log.slice(0, 20);
+  saveState();
+}
+
+function counts(detail) {
+  const d = (detail && detail.data) || {};
+  return { total: Number(d.total_count || 0), opened: Number(d.opened_count || 0), title: d.title || "" };
+}
+
+async function watchBox(boxId, conversationId) {
+  if (handled.has(boxId) || watching.has(boxId)) return;
+  watching.add(boxId);
+  runtime.watchingCount = watching.size;
+  try {
+    if (state.strategy === "instant") {
+      await grab(boxId, conversationId, "instant");
+      return;
+    }
+    const deadline = Date.now() + 45000;
+    while (Date.now() < deadline) {
+      if (!state.enabled) return;
+      const detail = await boxDetail(boxId, 0);
+      const c = counts(detail);
+      if (c.total > 0 && c.opened >= c.total) {
+        pushLog({ boxId, result: "missed", note: "already fully claimed", total: c.total, opened: c.opened });
+        handled.add(boxId);
+        return;
+      }
+      if (c.total > 0 && c.opened >= c.total - 1) {
+        await grab(boxId, conversationId, "last-slot", c);
+        return;
+      }
+      await sleep(1200);
+    }
+    const detail = await boxDetail(boxId, 0);
+    const c = counts(detail);
+    if (!(c.total > 0 && c.opened >= c.total)) await grab(boxId, conversationId, "timeout-fallback", c);
+    else handled.add(boxId);
+  } catch (e) {
+    pushLog({ boxId, result: "error", note: e.message });
+  } finally {
+    watching.delete(boxId);
+    runtime.watchingCount = watching.size;
+  }
+}
+
+async function grab(boxId, conversationId, reason, c) {
+  if (handled.has(boxId)) return;
+  const r = await boxOpen(boxId, conversationId);
+  const ok = r.status === "success";
+  handled.add(boxId);
+  const value = (r.data && (r.data.value || r.data.amount || r.data.point || r.data.coin)) || null;
+  state.lastGrab = { at: new Date().toISOString(), boxId, ok, value, reason };
+  pushLog({ boxId, result: ok ? "grabbed" : "failed", reason, value, msg: r.message || "", total: c && c.total, opened: c && c.opened });
+  if (ok) { try { await receiveRewards(); } catch {} }
+  return r;
+}
+
+async function scanOnce() {
+  if (runtime.scanning || !state.enabled || !getToken()) return;
+  runtime.scanning = true;
+  try {
+    const groups = await groupChatList();
+    for (const g of groups) {
+      if (!state.enabled) break;
+      const msgs = await syncMessages(g.id, minIds[g.id] || 0);
+      const { found, maxId } = findBoxesInMessages(msgs);
+      if (maxId) minIds[g.id] = Math.max(minIds[g.id] || 0, maxId);
+      found.forEach((f) => { if (!handled.has(f.boxId)) watchBox(f.boxId, g.id); });
+    }
+  } catch (e) {
+    pushLog({ result: "scan-error", note: e.message });
+  } finally {
+    runtime.scanning = false;
+  }
+}
+
+function startLoop() {
+  if (loopTimer) return;
+  loopTimer = setInterval(scanOnce, 5000);
+  scanOnce();
+}
+
+function stopLoop() {
+  if (loopTimer) { clearInterval(loopTimer); loopTimer = null; }
+}
+
+function setConfig({ enabled, strategy }) {
+  if (enabled != null) state.enabled = !!enabled;
+  if (strategy === "last" || strategy === "instant") state.strategy = strategy;
+  saveState();
+  if (state.enabled) startLoop(); else stopLoop();
+  return getStatus();
+}
+
+function getStatus() {
+  return {
+    enabled: state.enabled,
+    strategy: state.strategy,
+    watching: runtime.watchingCount,
+    lastGrab: state.lastGrab,
+    log: state.log.slice(0, 10),
+  };
+}
+
+function init() {
+  loadState();
+  if (state.enabled) startLoop();
+}
+
+module.exports = { init, setConfig, getStatus, boxList, boxDetail, boxOpen, receiveRewards };

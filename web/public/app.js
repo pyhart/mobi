@@ -73,10 +73,13 @@ function applyBranding() {
 
 async function boot() {
   applyBranding();
+  applyTheme();
+  applyBg("app");
+  applyBg("chat");
   const s = await api("/api/session");
   if (s.signedIn) {
     $("#auth").classList.add("hidden"); $("#app").classList.remove("hidden");
-    api("/api/me").then((m) => { ME = m.user; }).catch(() => {});
+    api("/api/me").then((m) => { ME = m.user; renderMeAvatar(); }).catch(() => {});
     setView("library");
   } else { $("#auth").classList.remove("hidden"); $("#app").classList.add("hidden"); }
 }
@@ -99,22 +102,31 @@ $("#token-form").addEventListener("submit", async (e) => {
 });
 
 /* nav */
+let lastTop = "library";
 function setView(v, push) {
   if (push && history[history.length - 1] !== push) history.push(push);
   $$(".view").forEach((s) => s.classList.add("hidden"));
   $("#view-" + v).classList.remove("hidden");
   $$(".navbtn").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
-  const topLevel = ["library", "chats", "groups", "settings"].includes(v);
+  const topLevel = ["library", "chats", "groups"].includes(v);
   $("#back-btn").classList.toggle("hidden", topLevel);
   document.body.classList.toggle("chatview", v === "chat");
-  if (topLevel) history = [];
+  if (topLevel) { history = []; lastTop = v; }
   if (v === "library") { $("#q").value = ""; renderHome(); }
   if (v === "chats") loadChats();
   if (v === "groups") loadGroups();
   if (v === "settings") loadSettings();
+  if (v === "profile") loadProfile();
+  if (v === "editprofile") loadEditProfile();
+  if (v === "theme") loadTheme();
 }
 $$(".navbtn").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
 $("#back-btn").addEventListener("click", () => { if (es) { es.close(); es = null; } setView(history.pop() || "library"); });
+/* profile avatar menu */
+$("#me-btn").addEventListener("click", (e) => { e.stopPropagation(); $("#me-menu").classList.toggle("hidden"); });
+document.addEventListener("click", () => $("#me-menu").classList.add("hidden"));
+$$(".me-item").forEach((b) => b.addEventListener("click", () => { $("#me-menu").classList.add("hidden"); setView(b.dataset.me, lastTop); }));
+$$(".set-row[data-nav]").forEach((r) => r.addEventListener("click", () => setView(r.dataset.nav, "settings")));
 $("#chat-back").addEventListener("click", () => { closeChatSearch(); cancelReply(); setView(history.pop() || "chats"); });
 
 /* library / search */
@@ -325,8 +337,7 @@ function syncToggle(sec) {
 }
 
 /* chats (local-first user DMs) */
-function loadChats() {
-  syncToggle("chats");
+function renderChats() {
   const box = $("#chats-list");
   const list = Object.values(chats()).filter((c) => c.kind === "user").sort((a, b) => (b.at || 0) - (a.at || 0));
   if (!list.length) {
@@ -335,6 +346,22 @@ function loadChats() {
     injectIcons(); return;
   }
   renderConvList(box, list, "chats");
+}
+async function loadChats() {
+  syncToggle("chats");
+  renderChats();
+  try {
+    const [conv, grp] = await Promise.all([api("/api/conversations"), api("/api/groups/joined")]);
+    const groupIds = new Set((grp.groups || []).map((g) => String(g.id)));
+    const store0 = chats(); let changed = false;
+    (conv.conversations || []).forEach((c) => {
+      if (!c.id || groupIds.has(String(c.id))) return;
+      const prev = store0[c.id] || {};
+      upsertChat({ id: c.id, name: c.name || prev.name, image: c.image || prev.image, kind: "user", lastText: c.lastText || prev.lastText, at: c.at || prev.at || Date.now() });
+      changed = true;
+    });
+    if (changed) renderChats();
+  } catch {}
 }
 
 /* groups (joined, from the server) */
@@ -714,10 +741,33 @@ function renderDiscGroups() {
 function filterDisc() { $("#disc-users").classList.contains("hidden") ? renderDiscGroups() : renderDiscUsers(); }
 
 /* settings */
+function setSeg(seg, val, attr) { $$("#" + seg + " .seg-b").forEach((b) => b.classList.toggle("active", b.dataset[attr] === val)); }
 function loadSettings() {
-  $$(".mode").forEach((m) => m.classList.toggle("active", m.dataset.mode === mode()));
+  setSeg("set-mode", mode(), "mode");
+  api("/api/session").then((s) => {
+    $("#tok").textContent = s.token || "(none)";
+    $("#set-signedin").textContent = s.savedAt ? ("since " + new Date(s.savedAt).toLocaleString()) : "(not signed in)";
+  });
+  loadAutograb();
+  api("/api/me").then((m) => {
+    ME = m.user || ME;
+    renderMeAvatar();
+    const nm = ME && ME.name ? cleanName(ME.name) : "Your account";
+    $("#set-pf-name").textContent = nm;
+    const a = $("#set-avatar");
+    if (ME && ME.image) { a.style.backgroundImage = `url('${ME.image}')`; a.textContent = ""; }
+    else a.textContent = ME ? initial(ME.name) : "?";
+  });
+  loadReward();
+  refreshInstallUI();
+}
+function renderMeAvatar() {
+  const a = $("#me-avatar"); if (!a) return;
+  if (ME && ME.image) { a.style.backgroundImage = `url('${ME.image}')`; a.textContent = ""; }
+  else a.textContent = ME ? initial(ME.name) : "?";
+}
+function loadEditProfile() {
   $("#set-title").value = store.get("mobi-title", "mobi");
-  api("/api/session").then((s) => $("#tok").textContent = s.token || "(none)");
   api("/api/me").then((m) => {
     ME = m.user || ME;
     if (!ME) return;
@@ -726,9 +776,37 @@ function loadSettings() {
     if (ME.gender != null) $("#pf-gender").value = String(ME.gender);
     const a = $("#pf-avatar"); if (ME.image) { a.style.backgroundImage = `url('${ME.image}')`; a.textContent = ""; } else a.textContent = initial(ME.name);
   });
-  loadReward();
-  refreshInstallUI();
+  applyBranding();
 }
+let meTab = "saved";
+function loadProfile() {
+  api("/api/me").then((m) => {
+    ME = m.user || ME;
+    renderMeAvatar();
+    const a = $("#me-pf-avatar");
+    if (ME && ME.image) { a.style.backgroundImage = `url('${ME.image}')`; a.textContent = ""; }
+    else a.textContent = ME ? initial(ME.name) : "?";
+    $("#me-pf-name").textContent = ME && ME.name ? cleanName(ME.name) : "Your account";
+    $("#me-pf-bio").textContent = (ME && ME.bio) || "";
+    const coins = ME && ME.coins != null ? ME.coins : null;
+    const points = ME && ME.points != null ? ME.points : null;
+    $("#me-pf-stats").innerHTML =
+      `<span class="stat"><b>${coins == null ? "--" : coins.toLocaleString()}</b>coins</span>` +
+      `<span class="stat"><b>${points == null ? "--" : points.toLocaleString()}</b>points</span>`;
+  });
+  renderMeBooks();
+}
+function renderMeBooks() {
+  $$(".mst").forEach((b) => b.classList.toggle("active", b.dataset.mst === meTab));
+  const box = $("#me-books"); const l = libStore();
+  const list = meTab === "saved" ? Object.values(l.saved) : (l.recent || []);
+  box.className = "grid"; box.innerHTML = "";
+  if (!list.length) { box.innerHTML = `<p class="muted empty">${meTab === "saved" ? "Nothing saved yet." : "Nothing read yet."}</p>`; return; }
+  list.forEach((n) => box.appendChild(novelTile(n)));
+  injectIcons();
+}
+$$(".mst").forEach((b) => b.addEventListener("click", () => { meTab = b.dataset.mst; renderMeBooks(); }));
+$("#me-edit").addEventListener("click", () => setView("editprofile", "profile"));
 function loadReward() {
   const st = $("#reward-state"); const btn = $("#reward-take");
   st.textContent = "checking...";
@@ -744,7 +822,7 @@ $("#reward-take").addEventListener("click", async () => {
   if (r.ok) { toast(r.got ? `received ${r.got}` : "coupon received"); loadReward(); }
   else { toast(r.msg || "could not collect"); btn.disabled = false; }
 });
-$$(".mode").forEach((m) => m.addEventListener("click", () => { store.set("mobi-mode", m.dataset.mode); $$(".mode").forEach((x) => x.classList.toggle("active", x === m)); toast(m.dataset.mode + " mode on"); }));
+$$("#set-mode .seg-b").forEach((m) => m.addEventListener("click", () => { store.set("mobi-mode", m.dataset.mode); setSeg("set-mode", m.dataset.mode, "mode"); toast(m.dataset.mode + " mode on"); }));
 $("#set-title").addEventListener("input", (e) => { store.set("mobi-title", e.target.value || "mobi"); applyBranding(); });
 $("#copy-tok").addEventListener("click", () => { navigator.clipboard?.writeText($("#tok").textContent); toast("copied"); });
 $("#logout").addEventListener("click", async () => { await api("/api/logout", { method: "POST" }); boot(); });
@@ -797,6 +875,139 @@ $("#install-app").addEventListener("click", async () => {
   await deferredPrompt.userChoice;
   deferredPrompt = null; refreshInstallUI();
 });
+
+/* auto grab gift boxes */
+function fmtTime(iso) { try { return new Date(iso).toLocaleTimeString(); } catch { return ""; } }
+function renderAutograbStatus(s) {
+  const el = $("#autograb-status"); if (!el) return;
+  if (!s.enabled) { el.textContent = "off"; return; }
+  let t = `on · ${s.strategy === "instant" ? "instant" : "last slot"}`;
+  if (s.watching) t += ` · watching ${s.watching}`;
+  if (s.lastGrab) t += ` · last ${s.lastGrab.ok ? "grabbed" : "failed"} ${fmtTime(s.lastGrab.at)}`;
+  el.textContent = t;
+}
+function loadAutograb() {
+  api("/api/autograb").then((s) => {
+    $("#autograb-toggle").checked = !!s.enabled;
+    setSeg("autograb-strategy", s.strategy || "last", "strat");
+    renderAutograbStatus(s);
+  });
+}
+$("#autograb-toggle").addEventListener("change", async (e) => {
+  const s = await api("/api/autograb", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: e.target.checked }) });
+  renderAutograbStatus(s);
+  toast(e.target.checked ? "auto grab on" : "auto grab off");
+});
+$$("#autograb-strategy .seg-b").forEach((b) => b.addEventListener("click", async () => {
+  const s = await api("/api/autograb", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ strategy: b.dataset.strat }) });
+  setSeg("autograb-strategy", s.strategy, "strat");
+  renderAutograbStatus(s);
+}));
+
+/* themes */
+const THEMES = [
+  { id: "light", name: "Mono", sw: "#ffffff" },
+  { id: "dark", name: "Dark", sw: "#15171b" },
+  { id: "ocean", name: "Ocean", sw: "#0f2d4a" },
+  { id: "night", name: "Night", sw: "#0b0b14" },
+  { id: "rose", name: "Rose", sw: "#5b1133" },
+];
+function applyTheme() {
+  const t = store.get("mobi-theme", "light");
+  if (t === "light") document.body.removeAttribute("data-theme");
+  else document.body.setAttribute("data-theme", t);
+}
+function loadTheme() {
+  const grid = $("#theme-grid"); grid.innerHTML = "";
+  const cur = store.get("mobi-theme", "light");
+  THEMES.forEach((th) => {
+    const b = document.createElement("button");
+    b.className = "theme-sw" + (th.id === cur ? " active" : "");
+    b.innerHTML = `<span class="dots"><span class="dot" style="background:${th.sw}"></span></span><span class="tname">${th.name}</span>`;
+    b.addEventListener("click", () => { store.set("mobi-theme", th.id); applyTheme(); loadTheme(); });
+    grid.appendChild(b);
+  });
+  bgScope = "app";
+  setSeg("bg-scope", bgScope, "scope");
+  loadBgControls();
+  renderBgPresets();
+}
+
+/* backgrounds */
+let bgScope = "app";
+function bgKey(scope) { return "mobi-bg-" + scope; }
+function getBg(scope) { return store.get(bgKey(scope), null); }
+function setBg(scope, val) { if (val) store.set(bgKey(scope), val); else store.del(bgKey(scope)); }
+function applyBg(scope) {
+  const cfg = getBg(scope);
+  if (scope === "app") {
+    const layer = $("#bg-layer");
+    if (cfg && cfg.img) {
+      layer.classList.add("on");
+      layer.style.setProperty("--bg-img", `url('${cfg.img}')`);
+      layer.style.setProperty("--bg-blur", (cfg.blur || 0) + "px");
+      layer.style.setProperty("--bg-dim", ((cfg.dim || 0) / 100).toFixed(2));
+      document.body.classList.add("has-bg");
+    } else {
+      layer.classList.remove("on"); document.body.classList.remove("has-bg");
+    }
+  } else {
+    const m = $("#messages") || document.querySelector(".messages");
+    if (!m) return;
+    if (cfg && cfg.img) {
+      m.classList.add("has-bg");
+      m.style.setProperty("--bg-img", `url('${cfg.img}')`);
+      m.style.setProperty("--bg-blur", (cfg.blur || 0) + "px");
+      m.style.setProperty("--bg-dim", ((cfg.dim || 0) / 100).toFixed(2));
+    } else { m.classList.remove("has-bg"); }
+  }
+}
+function loadBgControls() {
+  const cfg = getBg(bgScope) || {};
+  $("#bg-blur").value = cfg.blur != null ? cfg.blur : 8;
+  $("#bg-dim").value = cfg.dim != null ? cfg.dim : 30;
+}
+function currentBgDraft(img) {
+  const prev = getBg(bgScope) || {};
+  return { img: img != null ? img : prev.img, blur: Number($("#bg-blur").value), dim: Number($("#bg-dim").value) };
+}
+function renderBgPresets() {
+  const box = $("#bg-presets"); box.innerHTML = "";
+  const presets = store.get("mobi-bg-presets", []);
+  presets.forEach((p, i) => {
+    const el = document.createElement("button");
+    el.className = "bg-preset"; el.style.backgroundImage = `url('${p.img}')`;
+    el.title = "Apply preset";
+    el.addEventListener("click", () => {
+      setBg(bgScope, { img: p.img, blur: p.blur, dim: p.dim });
+      loadBgControls(); applyBg(bgScope); toast("background applied");
+    });
+    const del = document.createElement("span"); del.className = "x"; del.textContent = "×";
+    del.addEventListener("click", (ev) => { ev.stopPropagation(); const a = store.get("mobi-bg-presets", []); a.splice(i, 1); store.set("mobi-bg-presets", a); renderBgPresets(); });
+    el.appendChild(del);
+    box.appendChild(el);
+  });
+  const add = document.createElement("label");
+  add.className = "bg-preset add"; add.innerHTML = `<span>+</span><input type="file" id="bg-file" accept="image/*" hidden />`;
+  box.appendChild(add);
+  add.querySelector("#bg-file").addEventListener("change", (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    readFileAsDataURL(f, (d) => { setBg(bgScope, currentBgDraft(d)); applyBg(bgScope); toast("background set"); });
+  });
+}
+$$("#bg-scope .seg-b").forEach((b) => b.addEventListener("click", () => { bgScope = b.dataset.scope; setSeg("bg-scope", bgScope, "scope"); loadBgControls(); }));
+["bg-blur", "bg-dim"].forEach((id) => $("#" + id).addEventListener("input", () => {
+  const cur = getBg(bgScope); if (cur && cur.img) { setBg(bgScope, currentBgDraft()); applyBg(bgScope); }
+}));
+$("#bg-save").addEventListener("click", () => {
+  const cur = getBg(bgScope);
+  if (!cur || !cur.img) return toast("add a background first");
+  const a = store.get("mobi-bg-presets", []);
+  a.unshift({ img: cur.img, blur: cur.blur || 0, dim: cur.dim || 0 });
+  store.set("mobi-bg-presets", a.slice(0, 5));
+  renderBgPresets(); toast("saved as preset");
+});
+$("#bg-clear").addEventListener("click", () => { setBg(bgScope, null); applyBg(bgScope); loadBgControls(); toast("background removed"); });
 
 injectIcons();
 boot();

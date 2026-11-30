@@ -36,6 +36,8 @@
   </div>
 </div>
 
+<div id="bg-layer" aria-hidden="true"></div>
+
 <div id="app" class="app hidden">
   <header class="appbar">
     <button id="back-btn" class="icon-btn hidden" aria-label="Back"><span class="ic" data-icon="chevron-left"></span></button>
@@ -44,7 +46,13 @@
       <button class="navbtn active" data-view="library" aria-label="Library"><span class="ic" data-icon="home"></span></button>
       <button class="navbtn" data-view="chats" aria-label="Chats"><span class="ic" data-icon="live-chat"></span></button>
       <button class="navbtn" data-view="groups" aria-label="Groups"><span class="ic" data-icon="user-check"></span></button>
-      <button class="navbtn" data-view="settings" aria-label="Settings"><span class="ic" data-icon="settings"></span></button>
+      <div class="me-wrap">
+        <button id="me-btn" class="me-avatar" aria-label="Me"><span class="avatar sm" id="me-avatar"></span></button>
+        <div id="me-menu" class="me-menu hidden">
+          <button class="me-item" data-me="profile"><span class="ic" data-icon="user-check"></span> Profile</button>
+          <button class="me-item" data-me="settings"><span class="ic" data-icon="settings"></span> Settings</button>
+        </div>
+      </div>
     </nav>
   </header>
 
@@ -238,67 +246,123 @@
       </div>
     </section>
 
+    <section id="view-profile" class="view hidden">
+      <div class="user-profile">
+        <div class="up-head">
+          <span class="avatar xl" id="me-pf-avatar"></span>
+          <div class="up-info">
+            <h1 id="me-pf-name"></h1>
+            <p id="me-pf-bio" class="muted"></p>
+            <div id="me-pf-stats" class="up-stats"></div>
+          </div>
+        </div>
+        <div class="up-actions"><button id="me-edit" class="btn">Edit profile</button></div>
+        <div class="disc-subtabs up-tabs">
+          <button class="mst active" data-mst="saved">Saved</button>
+          <button class="mst" data-mst="recent">Recent</button>
+        </div>
+        <div id="me-books" class="grid"></div>
+      </div>
+    </section>
+
     <section id="view-settings" class="view hidden">
-      <div class="panel">
-        <h2>Profile</h2>
-        <div class="profile-row">
-          <label class="avatar-edit" id="pf-avatar-wrap">
-            <span class="avatar lg" id="pf-avatar"></span>
-            <input type="file" id="pf-avatar-file" accept="image/*" hidden />
-            <span class="avatar-cam">Change</span>
-          </label>
-          <div class="profile-fields">
-            <label class="field">Display name<input id="pf-name" type="text" placeholder="Your name" /></label>
-            <label class="field">Bio<input id="pf-bio" type="text" placeholder="Short bio" /></label>
-            <label class="field">Gender
-              <select id="pf-gender"><option value="0">Not set</option><option value="1">Male</option><option value="2">Female</option></select>
+      <div class="settings">
+        <div class="set-group">
+          <button class="set-row set-profile" data-nav="editprofile">
+            <span class="avatar lg" id="set-avatar"></span>
+            <span class="set-profile-main"><span id="set-pf-name" class="set-pf-name"></span><span class="muted">Edit name, bio and photo</span></span>
+            <span class="chev"></span>
+          </button>
+        </div>
+        <div class="set-group">
+          <button class="set-row" data-nav="theme"><span class="set-label">Theme and background</span><span class="chev"></span></button>
+          <div class="set-row"><span class="set-label">Reading mode</span>
+            <span class="seg mini" id="set-mode"><button type="button" class="seg-b" data-mode="turbo">Turbo</button><button type="button" class="seg-b" data-mode="normal">Normal</button></span>
+          </div>
+        </div>
+        <div class="set-group">
+          <div class="set-row"><span class="set-label">Auto grab gift boxes</span>
+            <span class="set-right"><label class="switch"><input type="checkbox" id="autograb-toggle" /><span class="sw-track"></span></label></span>
+          </div>
+          <div class="set-row"><span class="set-label">Grab timing</span>
+            <span class="seg mini" id="autograb-strategy"><button type="button" class="seg-b" data-strat="last">Last slot</button><button type="button" class="seg-b" data-strat="instant">Instant</button></span>
+          </div>
+          <div class="set-row"><span class="set-label">Grabber status</span><span class="set-right"><span id="autograb-status" class="muted"></span></span></div>
+        </div>
+        <div class="set-group">
+          <div class="set-row"><span class="set-label">Daily reward</span>
+            <span class="set-right"><span id="reward-state" class="muted"></span><button id="reward-take" class="btn small primary">Receive</button></span>
+          </div>
+          <div class="set-row"><span class="set-label">Install app</span>
+            <span class="set-right"><button id="install-app" class="btn small primary hidden">Install</button><span id="install-hint" class="muted"></span></span>
+          </div>
+        </div>
+        <div class="set-group">
+          <button class="set-row" id="export-chats"><span class="set-label">Export chats</span><span class="chev"></span></button>
+          <div class="set-row"><span class="set-label">Signed in</span><span class="set-right"><span id="set-signedin" class="muted"></span></span></div>
+          <div class="set-row"><span class="set-label">Access token</span>
+            <span class="set-right"><code id="tok"></code><button id="copy-tok" class="btn small">Copy</button></span>
+          </div>
+        </div>
+        <div class="set-group">
+          <button class="set-row danger" id="logout"><span class="set-label">Log out</span><span class="ic" data-icon="logout"></span></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-editprofile" class="view hidden">
+      <div class="settings">
+        <div class="set-group pad">
+          <div class="profile-row">
+            <label class="avatar-edit" id="pf-avatar-wrap">
+              <span class="avatar lg" id="pf-avatar"></span>
+              <input type="file" id="pf-avatar-file" accept="image/*" hidden />
+              <span class="avatar-cam">Change</span>
             </label>
+            <div class="profile-fields">
+              <label class="field">Display name<input id="pf-name" type="text" placeholder="Your name" /></label>
+              <label class="field">Bio<input id="pf-bio" type="text" placeholder="Short bio" /></label>
+              <label class="field">Gender
+                <select id="pf-gender"><option value="0">Not set</option><option value="1">Male</option><option value="2">Female</option></select>
+              </label>
+            </div>
+          </div>
+          <button id="pf-save" class="btn primary" style="margin-top:14px">Save profile</button>
+          <span id="pf-msg" class="inline-msg"></span>
+        </div>
+        <div class="set-group pad">
+          <label class="field">Workspace name<input id="set-title" type="text" placeholder="mobi" /></label>
+          <div class="logo-row">
+            <span class="brand-mark lg" id="logo-preview"></span>
+            <div class="logo-actions">
+              <label class="btn small" for="logo-file">Upload logo</label>
+              <input type="file" id="logo-file" accept="image/*" hidden />
+              <button id="logo-clear" class="btn small">Remove</button>
+            </div>
           </div>
         </div>
-        <button id="pf-save" class="btn primary" style="margin-top:12px">Save profile</button>
-        <span id="pf-msg" class="inline-msg"></span>
       </div>
+    </section>
 
-      <div class="panel">
-        <h2>Reading mode</h2>
-        <div class="moderow">
-          <button class="mode active" data-mode="turbo"><b>Turbo</b><span>count fast, load nothing</span></button>
-          <button class="mode" data-mode="normal"><b>Normal</b><span>load pages while reading</span></button>
-        </div>
-      </div>
-
-      <div class="panel">
-        <h2>Appearance</h2>
-        <label class="field">Workspace name<input id="set-title" type="text" placeholder="mobi" /></label>
-        <div class="logo-row">
-          <span class="brand-mark lg" id="logo-preview"></span>
-          <div class="logo-actions">
-            <label class="btn small" for="logo-file">Upload logo</label>
-            <input type="file" id="logo-file" accept="image/*" hidden />
-            <button id="logo-clear" class="btn small">Remove</button>
+    <section id="view-theme" class="view hidden">
+      <div class="settings theme-screen">
+        <div class="set-group-title">Theme</div>
+        <div class="theme-grid" id="theme-grid"></div>
+        <div class="set-group-title">Background image</div>
+        <div class="bg-presets" id="bg-presets"></div>
+        <div class="bg-controls">
+          <div class="bg-scope-row">
+            <div class="seg" id="bg-scope">
+              <button type="button" class="seg-b active" data-scope="app">Whole app</button>
+              <button type="button" class="seg-b" data-scope="chat">Chats only</button>
+            </div>
           </div>
-        </div>
-        <p class="muted">The logo is stored on this device. Cloud sync comes later.</p>
-        <div class="install-row">
-          <button id="install-app" class="btn primary">Install app</button>
-          <span id="install-hint" class="muted"></span>
-        </div>
-      </div>
-
-      <div class="panel">
-        <h2>Daily reward</h2>
-        <div class="reward-row">
-          <div><div id="reward-state" class="muted">checking...</div></div>
-          <button id="reward-take" class="btn primary">Receive</button>
-        </div>
-      </div>
-
-      <div class="panel">
-        <h2>Account</h2>
-        <div class="tokenbox"><code id="tok"></code><button id="copy-tok" class="btn small">Copy</button></div>
-        <div class="row" style="margin-top:12px">
-          <button id="export-chats" class="btn small">Export chats</button>
-          <button id="logout" class="btn danger"><span class="ic" data-icon="logout"></span> Log out</button>
+          <label class="slider-row"><span>Blur</span><input type="range" id="bg-blur" min="0" max="30" value="8" /></label>
+          <label class="slider-row"><span>Dim</span><input type="range" id="bg-dim" min="0" max="80" value="30" /></label>
+          <div class="bg-actions">
+            <button id="bg-save" class="btn small primary">Save as preset</button>
+            <button id="bg-clear" class="btn small">Remove</button>
+          </div>
         </div>
       </div>
     </section>

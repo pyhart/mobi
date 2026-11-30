@@ -9,6 +9,7 @@ const { listComments, postComment, replyComment } = require("../src/comments");
 const { likeContent, followUser, unfollowUser, blockUser, reportContent, userProfile, followersOf, followsOf, topicsOf, dailyCoupon, takeDailyCoupon } = require("../src/social");
 const { getProfile, updateFields } = require("../src/profile");
 const { getToken, sessionInfo, saveToken, clearToken } = require("../src/session");
+const autograb = require("../src/treasure");
 
 const PORT = Number(process.env.PORT) || 8799;
 const PUBLIC = path.join(__dirname, "public");
@@ -29,6 +30,25 @@ function readBody(req) {
     req.on("data", (c) => (d += c));
     req.on("end", () => { try { resolve(d ? JSON.parse(d) : {}); } catch { resolve({}); } });
   });
+}
+
+const COIN_KEYS = ["coins", "coin_balance", "coins_balance", "coin", "diamond_balance", "diamonds", "diamond"];
+const POINT_KEYS = ["points", "point_balance", "points_balance", "point", "score", "credit", "credits"];
+function pickNum(obj, keys, seen) {
+  if (!obj || typeof obj !== "object") return null;
+  seen = seen || new Set();
+  if (seen.has(obj)) return null;
+  seen.add(obj);
+  for (const k of keys) {
+    if (obj[k] != null && !isNaN(Number(obj[k]))) return Number(obj[k]);
+  }
+  for (const v of Object.values(obj)) {
+    if (v && typeof v === "object") { const got = pickNum(v, keys, seen); if (got != null) return got; }
+  }
+  return null;
+}
+function walletFrom(obj) {
+  return { coins: pickNum(obj, COIN_KEYS), points: pickNum(obj, POINT_KEYS) };
 }
 
 function serveStatic(req, res) {
@@ -69,7 +89,22 @@ async function fetchPage(episodeId) {
 const routes = {
   "GET /api/session": async (req, res) => {
     const info = sessionInfo();
-    sendJson(res, 200, { signedIn: !!getToken(), email: info && info.email, token: getToken() || null });
+    sendJson(res, 200, { signedIn: !!getToken(), email: info && info.email, token: getToken() || null, savedAt: info && info.saved_at });
+  },
+  "GET /api/autograb": async (req, res) => { sendJson(res, 200, autograb.getStatus()); },
+  "POST /api/autograb": async (req, res) => {
+    const body = await readBody(req);
+    sendJson(res, 200, autograb.setConfig(body));
+  },
+  "GET /api/treasure/list": async (req, res) => { sendJson(res, 200, await autograb.boxList()); },
+  "GET /api/treasure/detail": async (req, res) => {
+    const u = new URL(req.url, "http://x").searchParams;
+    sendJson(res, 200, await autograb.boxDetail(u.get("id"), u.get("page") || 0));
+  },
+  "POST /api/treasure/open": async (req, res) => {
+    const { id, conversationId } = await readBody(req);
+    if (!id) return sendJson(res, 400, { error: "id required" });
+    sendJson(res, 200, await autograb.boxOpen(id, conversationId));
   },
   "POST /api/login": async (req, res) => {
     const { email, password } = await readBody(req);
@@ -157,7 +192,16 @@ const routes = {
     const r = await getProfile();
     let j = {}; try { j = JSON.parse(r.body); } catch {}
     const d = j.data || j;
-    sendJson(res, 200, { status: r.status, user: { id: d.id || d.user_id, name: d.nickname || d.name, image: d.image_url || d.imageUrl, gender: d.gender, bio: d.biography || d.bio || "" } });
+    let w = walletFrom(d);
+    if (w.coins == null && w.points == null) {
+      try {
+        const token = getToken();
+        const mr = await call("/api/v2/mangatoon-api/mine/menu", token ? { _token: token } : {});
+        let mj = {}; try { mj = JSON.parse(mr.body); } catch {}
+        w = walletFrom(mj.data || mj);
+      } catch {}
+    }
+    sendJson(res, 200, { status: r.status, user: { id: d.id || d.user_id, name: d.nickname || d.name, image: d.image_url || d.imageUrl, gender: d.gender, bio: d.biography || d.bio || "", coins: w.coins, points: w.points } });
   },
   "POST /api/me": async (req, res) => {
     const fields = await readBody(req);
@@ -180,6 +224,19 @@ const routes = {
         out.push({ id: g.conversation_id, name: g.name, image: g.image_url || null, type: g.type }));
     });
     sendJson(res, 200, { groups: out });
+  },
+  "GET /api/conversations": async (req, res) => {
+    const token = getToken();
+    const r = await call("/api/feeds/getGroupChatList", token ? { _token: token } : {});
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    const out = [];
+    (Array.isArray(j.data) ? j.data : []).forEach((sec) => {
+      (Array.isArray(sec.list) ? sec.list : []).forEach((g) => out.push({
+        id: g.conversation_id, name: g.name, image: g.image_url || null,
+        type: g.type, lastText: (g.last_message && (g.last_message.title || g.last_message.text)) || "", at: g.last_message && g.last_message.created_at,
+      }));
+    });
+    sendJson(res, 200, { conversations: out, status: r.status });
   },
   "GET /api/follows": async (req, res) => {
     const token = getToken();
@@ -339,4 +396,5 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`mobi web UI running at http://localhost:${PORT}`);
   console.log("open that in a browser. Ctrl+C to stop.");
+  autograb.init();
 });
