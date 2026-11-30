@@ -241,6 +241,8 @@ select{font:inherit;font-size:14px;padding:11px 13px;border:1px solid var(--line
 /* logo row */
 .logo-row{display:flex;align-items:center;gap:14px;margin:12px 0}
 .logo-actions{display:flex;gap:8px}
+.install-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.install-row .muted{flex:1;min-width:160px}
 
 /* message sender label + quotes + swipe to reply */
 .msg-wrap{display:flex;flex-direction:column;max-width:78%}

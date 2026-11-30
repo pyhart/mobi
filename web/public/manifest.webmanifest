@@ -1,0 +1,14 @@
+{
+  "name": "mobi",
+  "short_name": "mobi",
+  "description": "A fast MangaToon reader and chat client.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F7F7F7",
+  "theme_color": "#111111",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

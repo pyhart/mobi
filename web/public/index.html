@@ -4,6 +4,14 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>mobi</title>
+<meta name="theme-color" content="#111111" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+<meta name="apple-mobile-web-app-title" content="mobi" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="apple-touch-icon" href="/icon.svg" />
+<link rel="icon" href="/icon.svg" type="image/svg+xml" />
 <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -271,6 +279,10 @@
           </div>
         </div>
         <p class="muted">The logo is stored on this device. Cloud sync comes later.</p>
+        <div class="install-row">
+          <button id="install-app" class="btn primary">Install app</button>
+          <span id="install-hint" class="muted"></span>
+        </div>
       </div>
 
       <div class="panel">

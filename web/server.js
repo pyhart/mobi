@@ -15,7 +15,7 @@ const PUBLIC = path.join(__dirname, "public");
 const MAX_PAGES = 2000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const MIME = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json" };
+const MIME = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png" };
 
 function sendJson(res, code, obj) {
   const body = JSON.stringify(obj);

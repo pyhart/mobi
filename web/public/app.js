@@ -727,6 +727,7 @@ function loadSettings() {
     const a = $("#pf-avatar"); if (ME.image) { a.style.backgroundImage = `url('${ME.image}')`; a.textContent = ""; } else a.textContent = initial(ME.name);
   });
   loadReward();
+  refreshInstallUI();
 }
 function loadReward() {
   const st = $("#reward-state"); const btn = $("#reward-take");
@@ -771,6 +772,30 @@ $("#logo-clear").addEventListener("click", () => { store.del("mobi-logo"); apply
 $("#pf-avatar-file").addEventListener("change", (e) => {
   const f = e.target.files[0]; if (!f) return;
   const a = $("#pf-avatar"); readFileAsDataURL(f, (d) => { a.style.backgroundImage = `url('${d}')`; a.textContent = ""; toast("preview set; upload to server coming with avatar endpoint"); });
+});
+
+/* pwa install */
+let deferredPrompt = null;
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+}
+function isStandalone() { return window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; }
+function isIOS() { return /iphone|ipad|ipod/i.test(navigator.userAgent); }
+function refreshInstallUI() {
+  const btn = $("#install-app"), hint = $("#install-hint");
+  if (!btn) return;
+  if (isStandalone()) { btn.classList.add("hidden"); hint.textContent = "Installed on this device."; return; }
+  if (deferredPrompt) { btn.classList.remove("hidden"); btn.disabled = false; hint.textContent = ""; return; }
+  if (isIOS()) { btn.classList.add("hidden"); hint.textContent = "On iPhone or iPad: tap Share, then Add to Home Screen."; return; }
+  btn.classList.add("hidden"); hint.textContent = "Open this page in Chrome to install, or use your browser's Add to Home screen.";
+}
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredPrompt = e; refreshInstallUI(); });
+window.addEventListener("appinstalled", () => { deferredPrompt = null; refreshInstallUI(); toast("app installed"); });
+$("#install-app").addEventListener("click", async () => {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  await deferredPrompt.userChoice;
+  deferredPrompt = null; refreshInstallUI();
 });
 
 injectIcons();
