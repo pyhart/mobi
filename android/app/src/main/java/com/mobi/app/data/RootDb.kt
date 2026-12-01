@@ -19,9 +19,9 @@ object RootDb {
     @Volatile var available: Boolean = false
         private set
 
-    // Copy toon_im_db (+wal/+shm) out of MangaToon's private dir in ONE su invocation
-    // (root cp, then chmod so our uid can read). One su spawn per call keeps Magisk
-    // logging/latency down vs. one spawn per file.
+    // Copy toon_im_db (+wal/+shm) out of MangaToon's private dir (root cp, then chmod so our
+    // uid can read). The copy runs inside the ONE persistent RootShell, so the grabber's
+    // once-a-second reads do not each spawn a new su process and trigger a grant toast.
     private fun pull(ctx: Context): File? {
         val dir = File(ctx.filesDir, "imcache").apply { mkdirs() }
         val sb = StringBuilder()
@@ -30,8 +30,7 @@ object RootDb {
         }
         sb.append("chmod 666 ${dir.absolutePath}/$DB* 2>/dev/null")
         return try {
-            val p = Runtime.getRuntime().exec(arrayOf("su", "-c", sb.toString()))
-            p.waitFor()
+            if (!RootShell.run(sb.toString())) return null
             val main = File(dir, DB)
             if (main.exists() && main.length() > 0) main else null
         } catch (e: Exception) {

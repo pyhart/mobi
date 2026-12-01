@@ -155,9 +155,9 @@ fun ChatsScreen(onOpenChat: () -> Unit) {
                 }
             }
             else -> {
-                val rows = (if (tab == 0) groups else privates).filter { matches(it) }
+                val rows = (if (tab == 0) privates else groups).filter { matches(it) }
                 if (rows.isEmpty()) {
-                    EmptyHint(if (tab == 0) "No group chats" else "No private chats")
+                    EmptyHint(if (tab == 0) "No private chats" else "No group chats")
                 } else {
                     LazyColumn {
                         items(rows, key = { it.conversationId }) { c ->
@@ -208,7 +208,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun Segmented(selected: Int, onSelect: (Int) -> Unit) {
-    val labels = listOf("Groups", "Private", "Notifications")
+    val labels = listOf("Private", "Groups", "Notifications")
     Row(modifier = Modifier.padding(horizontal = 16.dp)) {
         labels.forEachIndexed { i, label ->
             val active = i == selected

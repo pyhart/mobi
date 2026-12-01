@@ -254,6 +254,7 @@ class GrabberService : Service() {
         } catch (e: Exception) {
         }
         wakeLock = null
+        com.mobi.app.data.RootShell.close()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
