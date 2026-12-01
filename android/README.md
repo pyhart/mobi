@@ -12,7 +12,7 @@ Native Android client. Kotlin and Jetpack Compose. Package `com.mobi.app`.
 ## What is wired to the live API
 
 - Request signing is ported from the toolkit in `net/Mt.kt` (MD5 sign, RSA PKCS1 toon_data, Caesar shift). Same salt and public key as `src/sign.js` and `src/mt.js`.
-- `net/MtApi.kt` calls the confirmed endpoints: `loginEmail`, `getGroupChatList`, `syncMessage`, `treasureBox/list`, `treasureBox/detail`, `treasureBox/open`, `treasureBox/trigger`, `treasureBox/receiveRewards`.
+- `net/MtApi.kt` calls the confirmed endpoints: `loginEmail`, `getGroupChatList`, `syncMessage`, `feeds/sendMessage` (text, reply, image, voice), `common/uploadImage`, `feeds/markRead`, `feeds/retractMessage`, `treasureBox/list`, `treasureBox/detail`, `treasureBox/open`, `treasureBox/exchangeAndSend`, `treasureBox/trigger`, `treasureBox/receiveRewards`, plus the content endpoints for search, reader and comments.
 - `grab/GrabberService.kt` is a foreground service that watches MangaToon's on-device database for new gift boxes and claims them with the Instant or Last slot logic, mirroring `src/treasure.js`. See "How the grabber finds live boxes" below.
 - The Grabber screen reads live runtime from `grab/GrabberStatus.kt`: real running state, grabbed count, group count, and activity log. The sign-in screen stores the token the service and the API both use.
 - Chats fetch over REST by default and never touch root at startup. The conversation list comes from `getGroupChatList` (groups and private chats, split by `type`) and threads from the REST sync. Only once the grabber is turned on (the one feature that needs root) does `Session.grabberEnabled` flip on, and then chats upgrade to the on-device `toon_im_db` through `data/RootDb.kt`, reading the real `im_conversation`, `im_message`, and `im_user` tables for every conversation kind including system notices. So the superuser prompt appears when the user opts into the grabber, not when they open the app.
@@ -20,6 +20,7 @@ Native Android client. Kotlin and Jetpack Compose. Package `com.mobi.app`.
 ## What is placeholder
 
 - Home cards use sample rows in `data/Sample.kt`. The home feed endpoint is not confirmed yet, so Home stays sample rather than guess it. Chats are live over REST (groups and private chats); notifications and live message threads fill in once the grabber is enabled and the device database is read.
+- In a thread you can send text, reply by swiping a bubble, send a photo from the gallery, record a voice note (hold the mic, slide up to lock, slide left to cancel), send a gift box, and claim an incoming box. Image and voice bubbles render inline; voice notes play in place.
 
 ## How the grabber finds live boxes
 

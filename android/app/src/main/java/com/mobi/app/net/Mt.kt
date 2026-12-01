@@ -129,6 +129,39 @@ object Mt {
         return MtResp(code, text, setCookie)
     }
 
+    /** POST a raw byte body (e.g. multipart upload) with the same signed common params in the
+     *  toon_data URL as [call]. The body bytes are sent verbatim under the given content type. */
+    fun callBytes(
+        path: String,
+        extra: Map<String, String>,
+        body: ByteArray,
+        contentType: String
+    ): MtResp {
+        val ts = System.currentTimeMillis() / 1000
+        val params = common()
+        params.putAll(extra)
+        params["sign"] = makeSign(params, path)
+        val td = toonData(JSONObject(params as Map<*, *>).toString(), ts)
+        val url = "$HOST$path?toon_data=${URLEncoder.encode(td, "UTF-8")}&toon_s=$ts"
+
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 15000
+        conn.readTimeout = 30000
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.setRequestProperty("user-agent", "Dalvik/2.1.0 (Linux; U; Android 13; Pixel 6)")
+        conn.setRequestProperty("toon-network-state", "true")
+        conn.setRequestProperty("accept-encoding", "identity")
+        conn.setRequestProperty("content-type", contentType)
+        conn.outputStream.use { it.write(body) }
+
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+        conn.disconnect()
+        return MtResp(code, text, null)
+    }
+
     /** Encrypted POST: signed common params go in the toon_data URL, the inner params are
      *  toon_data-encrypted in the body with X-Encryption on. Mirrors the toolkit's callEncrypted. */
     fun callEncrypted(path: String, inner: Map<String, String>, token: String?): MtResp {

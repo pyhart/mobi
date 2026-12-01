@@ -109,6 +109,71 @@ object MtApi {
         return parse(r.body).optJSONArray("data") ?: JSONArray()
     }
 
+    // ---- chat actions: send text/reply, image, voice, mark read, delete ----
+
+    private fun sendOk(r: com.mobi.app.net.MtResp): Boolean = parse(r.body).optString("status") == "success"
+
+    /** Send a text message; pass a reply target to quote it (WhatsApp-style reply). */
+    fun sendText(token: String?, conversationId: String, text: String, reply: com.mobi.app.data.ChatMessage? = null): Boolean {
+        val sb = StringBuilder("conversation_id=${enc(conversationId)}&type=2&title=${enc(text)}")
+        if (reply != null) {
+            sb.append("&replied_id=${enc(reply.id.toString())}")
+            sb.append("&replied_text=${enc(reply.text)}")
+            sb.append("&replied_type=${enc(reply.type.toString())}")
+        }
+        return sendOk(Mt.call("/api/feeds/sendMessage", auth(token), sb.toString()))
+    }
+
+    /** Upload raw bytes to MangaToon's image store; returns the hosted url (used for images and voice). */
+    fun uploadImage(token: String?, bytes: ByteArray, filename: String): String? {
+        val boundary = "----mobi" + System.nanoTime().toString(16)
+        val head = (
+            "--$boundary\r\n" +
+                "Content-Disposition: form-data; name=\"image\"; filename=\"$filename\"; filesize=${bytes.size}\r\n" +
+                "Content-Type: application/octet-stream\r\n\r\n"
+            ).toByteArray(Charsets.UTF_8)
+        val tail = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
+        val body = head + bytes + tail
+        val r = Mt.callBytes("/api/common/uploadImage", auth(token), body, "multipart/form-data; boundary=$boundary")
+        val j = parse(r.body)
+        return firstUrl(j)
+    }
+
+    private fun firstUrl(j: JSONObject): String? {
+        val direct = j.optString("image_url", "").ifEmpty { j.optString("url", "") }
+        if (direct.isNotEmpty()) return direct
+        val d = j.optJSONObject("data") ?: return null
+        return d.optString("image_url", "").ifEmpty { d.optString("url", "") }.ifEmpty { null }
+    }
+
+    fun sendImage(token: String?, conversationId: String, imageUrl: String, width: Int = 0, height: Int = 0): Boolean {
+        val sb = StringBuilder("conversation_id=${enc(conversationId)}&type=3&image_url=${enc(imageUrl)}")
+        if (width > 0) sb.append("&image_width=$width")
+        if (height > 0) sb.append("&image_height=$height")
+        return sendOk(Mt.call("/api/feeds/sendMessage", auth(token), sb.toString()))
+    }
+
+    fun sendVoice(token: String?, conversationId: String, mediaUrl: String, durationSec: Int): Boolean {
+        val body = "conversation_id=${enc(conversationId)}&type=5&media_url=${enc(mediaUrl)}&media_duration=$durationSec"
+        return sendOk(Mt.call("/api/feeds/sendMessage", auth(token), body))
+    }
+
+    /** Buy and send a group gift box. type 1 = coins split, 2 = equal; amount total, count slots. */
+    fun sendBox(token: String?, conversationId: String, type: Int, amount: Int, count: Int, desc: String): JSONObject {
+        val body = "type=$type&total_amount=$amount&total_count=$count&conversation_id=${enc(conversationId)}&desc=${enc(desc)}"
+        return parse(Mt.call("/api/treasureBox/exchangeAndSend", auth(token), body).body)
+    }
+
+    fun markRead(token: String?, conversationId: String, messageId: Long): Boolean {
+        val body = "conversation_id=${enc(conversationId)}&message_id=$messageId"
+        return sendOk(Mt.call("/api/feeds/markRead", auth(token), body))
+    }
+
+    fun deleteMessage(token: String?, conversationId: String, messageId: Long): Boolean {
+        val body = "conversation_id=${enc(conversationId)}&message_id=$messageId"
+        return sendOk(Mt.call("/api/feeds/retractMessage", auth(token), body))
+    }
+
     fun boxList(token: String?): JSONObject {
         val r = Mt.call("/api/treasureBox/list", auth(token))
         return parse(r.body)

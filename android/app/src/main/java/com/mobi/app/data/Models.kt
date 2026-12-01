@@ -20,7 +20,12 @@ data class ChatMessage(
     val author: String,
     val text: String,
     val time: String,
-    val boxId: String?
+    val boxId: String?,
+    // MangaToon message type: 2 text, 3 image, 4 sticker, 5 voice, 7 gift box.
+    val type: Int = 2,
+    val imageUrl: String? = null,
+    val audioUrl: String? = null,
+    val audioDuration: Int = 0
 )
 
 data class AlertItem(

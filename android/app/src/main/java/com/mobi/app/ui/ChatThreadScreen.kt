@@ -1,13 +1,22 @@
 package com.mobi.app.ui
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,41 +27,56 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.content.Context
+import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
 import com.mobi.app.data.ChatMessage
 import com.mobi.app.data.ChatNav
 import com.mobi.app.data.RootDb
 import com.mobi.app.data.Sample
 import com.mobi.app.data.Session
+import com.mobi.app.media.VoicePlayer
+import com.mobi.app.media.VoiceRecorder
 import com.mobi.app.net.MtApi
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -90,6 +114,9 @@ private fun restMessages(ctx: Context, convId: String): List<ChatMessage>? {
             val sender = m.optString("from_user_id", m.optString("senderUid", ""))
             val created = m.optLong("created_at", m.optLong("createAt", 0L))
             val time = if (created > 0) hm.format(Date(created * 1000)) else ""
+            val type = m.optInt("type", 2)
+            val img = m.optString("image_url", "").ifEmpty { m.optString("sticker_url", "") }.ifEmpty { null }
+            val media = m.optString("media_url", "").ifEmpty { null }
             out.add(
                 ChatMessage(
                     id = m.optLong("message_id", m.optLong("id", i.toLong())),
@@ -97,7 +124,11 @@ private fun restMessages(ctx: Context, convId: String): List<ChatMessage>? {
                     author = sender,
                     text = m.optString("title", ""),
                     time = time,
-                    boxId = boxIdFrom(m)
+                    boxId = boxIdFrom(m),
+                    type = type,
+                    imageUrl = img,
+                    audioUrl = media,
+                    audioDuration = m.optInt("media_duration", 0)
                 )
             )
         }
@@ -107,43 +138,137 @@ private fun restMessages(ctx: Context, convId: String): List<ChatMessage>? {
     }
 }
 
+private fun loadThread(ctx: Context, id: String): List<ChatMessage>? =
+    if (Session.grabberEnabled(ctx)) RootDb.messages(ctx, id) ?: restMessages(ctx, id)
+    else restMessages(ctx, id)
+
 @Composable
 fun ChatThreadScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sel = ChatNav.selected
+    val convId = sel?.conversationId
     val name = (sel?.name ?: "").ifEmpty { "Chat" }
     var draft by remember { mutableStateOf("") }
     var replyTo by remember { mutableStateOf<ChatMessage?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    var showBoxDialog by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    fun toast(t: String) = Toast.makeText(ctx, t, Toast.LENGTH_SHORT).show()
+    val token = Session.token(ctx)
 
-    // REST sync by default (no root prompt). Only once the grabber is enabled do we read the
-    // device DB, which gives the live thread; otherwise the REST sync, then sample.
-    val live by produceState<List<ChatMessage>?>(initialValue = null, sel?.conversationId) {
-        val id = sel?.conversationId
-        value = if (id.isNullOrEmpty()) null
+    val live by produceState<List<ChatMessage>?>(initialValue = null, convId, reload) {
+        value = if (convId.isNullOrEmpty()) null
         else withContext(Dispatchers.IO) {
-            if (Session.grabberEnabled(ctx)) RootDb.messages(ctx, id) ?: restMessages(ctx, id)
-            else restMessages(ctx, id)
+            val msgs = loadThread(ctx, convId)
+            if (!token.isNullOrEmpty() && !msgs.isNullOrEmpty()) {
+                try { MtApi.markRead(token, convId, msgs.maxOf { it.id }) } catch (e: Exception) {}
+            }
+            msgs
         }
     }
     val messages = live ?: Sample.thread(name)
 
+    // Keep the newest message in view as the thread grows or reloads.
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    }
+
+    fun refreshAfter(action: suspend () -> Boolean, failMsg: String) {
+        if (convId.isNullOrEmpty()) return
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { action() }
+            if (ok) reload++ else toast(failMsg)
+        }
+    }
+
+    fun sendText() {
+        val t = draft.trim()
+        if (t.isEmpty() || convId.isNullOrEmpty()) return
+        val r = replyTo
+        draft = ""; replyTo = null
+        refreshAfter({ MtApi.sendText(token, convId, t, r) }, "Could not send")
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null || convId.isNullOrEmpty()) return@rememberLauncherForActivityResult
+        toast("Sending image...")
+        refreshAfter({
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@refreshAfter false
+            val url = MtApi.uploadImage(token, bytes, "image.jpg") ?: return@refreshAfter false
+            MtApi.sendImage(token, convId, url)
+        }, "Image send failed")
+    }
+
+    // --- voice note (hold to record, slide up to lock, slide left to cancel) ---
+    val recorder = remember { VoiceRecorder(ctx) }
+    var recording by remember { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(false) }
+    val audioPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) toast("Microphone permission needed for voice notes")
+    }
+    fun hasMic() = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    fun startRec() {
+        if (!hasMic()) { audioPerm.launch(Manifest.permission.RECORD_AUDIO); return }
+        if (recorder.start()) { recording = true; locked = false }
+    }
+    fun sendRec() {
+        val secs = recorder.stop(); val file = recorder.outputFile
+        recording = false; locked = false
+        if (secs < 1 || file == null || convId.isNullOrEmpty()) return
+        toast("Sending voice...")
+        refreshAfter({
+            val url = MtApi.uploadImage(token, file.readBytes(), "voice.m4a") ?: return@refreshAfter false
+            MtApi.sendVoice(token, convId, url, secs)
+        }, "Voice send failed")
+    }
+    fun cancelRec() { recorder.cancel(); recording = false; locked = false }
+
     Column(modifier = Modifier.fillMaxSize().background(ChatWallpaper)) {
         ThreadTopBar(name = name, onBack = onBack)
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)
         ) {
             items(messages, key = { it.id }) { m ->
-                SwipeToReply(onReply = { replyTo = m }) { Bubble(m) }
+                SwipeToReply(onReply = { replyTo = m }) {
+                    Bubble(
+                        m = m,
+                        onClaim = { boxId ->
+                            if (convId != null) refreshAfter({ MtApi.boxOpen(token, boxId, convId).optString("status") == "success" }, "Could not claim")
+                        }
+                    )
+                }
             }
         }
         if (replyTo != null) {
             ReplyBanner(replyTo!!, onCancel = { replyTo = null })
         }
-        InputBar(draft = draft, onChange = { draft = it }, onSend = {
-            draft = ""
-            replyTo = null
-        })
+        InputBar(
+            draft = draft,
+            onChange = { draft = it },
+            onSendText = { sendText() },
+            onAttachImage = { imagePicker.launch("image/*") },
+            onGift = { showBoxDialog = true },
+            recording = recording,
+            locked = locked,
+            onMicDown = { startRec() },
+            onMicLock = { locked = true },
+            onMicRelease = { sendRec() },
+            onMicCancel = { cancelRec() },
+            onStopSend = { sendRec() }
+        )
+    }
+
+    if (showBoxDialog && convId != null) {
+        SendBoxDialog(
+            onDismiss = { showBoxDialog = false },
+            onSend = { type, amount, count, desc ->
+                showBoxDialog = false
+                refreshAfter({ MtApi.sendBox(token, convId, type, amount, count, desc).optString("status") == "success" }, "Could not send box")
+            }
+        )
     }
 }
 
@@ -190,7 +315,7 @@ private fun ReplyBanner(m: ChatMessage, onCancel: () -> Unit) {
                     fontSize = 13.sp
                 )
                 Text(
-                    m.text.ifEmpty { if (m.boxId != null) "Gift box" else "" },
+                    m.text.ifEmpty { preview(m) },
                     color = InkSecondary,
                     fontSize = 13.sp,
                     maxLines = 1
@@ -204,6 +329,13 @@ private fun ReplyBanner(m: ChatMessage, onCancel: () -> Unit) {
             )
         }
     }
+}
+
+private fun preview(m: ChatMessage): String = when {
+    m.boxId != null || m.type == 7 -> "Gift box"
+    m.type == 3 || m.type == 4 -> "Photo"
+    m.type == 5 -> "Voice message"
+    else -> ""
 }
 
 @Composable
@@ -231,7 +363,7 @@ private fun ThreadTopBar(name: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Bubble(m: ChatMessage) {
+private fun Bubble(m: ChatMessage, onClaim: (String) -> Unit) {
     val align = if (m.fromMe) Alignment.End else Alignment.Start
     val color = if (m.fromMe) BubbleOut else BubbleIn
     Column(
@@ -244,21 +376,69 @@ private fun Bubble(m: ChatMessage) {
             shadowElevation = 1.dp,
             modifier = Modifier.widthIn(max = 300.dp)
         ) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                 if (m.boxId != null) {
-                    GiftBubble(boxId = m.boxId)
-                    Spacer(Modifier.height(6.dp))
+                    GiftBubble(boxId = m.boxId, onClaim = onClaim)
+                    Spacer(Modifier.height(4.dp))
                 }
-                Text(m.text, color = InkPrimary, fontSize = 15.sp)
-                Spacer(Modifier.height(2.dp))
-                Text(m.time, color = InkSecondary, fontSize = 11.sp, modifier = Modifier.align(Alignment.End))
+                if (!m.imageUrl.isNullOrEmpty()) {
+                    AsyncImage(
+                        model = m.imageUrl,
+                        contentDescription = "Photo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.widthIn(max = 240.dp).clip(RoundedCornerShape(10.dp))
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+                if (!m.audioUrl.isNullOrEmpty()) {
+                    VoiceBubble(url = m.audioUrl, seconds = m.audioDuration)
+                    Spacer(Modifier.height(4.dp))
+                }
+                if (m.text.isNotEmpty()) {
+                    Text(m.text, color = InkPrimary, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                }
+                Text(
+                    m.time,
+                    color = InkSecondary,
+                    fontSize = 11.sp,
+                    modifier = Modifier.align(Alignment.End).padding(horizontal = 4.dp, vertical = 2.dp)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun GiftBubble(boxId: String) {
+private fun VoiceBubble(url: String, seconds: Int) {
+    var playing by remember { mutableStateOf(VoicePlayer.currentUrl == url) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.widthIn(min = 150.dp).padding(4.dp).clickable {
+            VoicePlayer.toggle(url) { playing = VoicePlayer.currentUrl == url }
+        }
+    ) {
+        Box(
+            modifier = Modifier.size(34.dp).clip(CircleShape).background(WaGreen),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (playing) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                contentDescription = if (playing) "Stop" else "Play",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Box(modifier = Modifier.width(90.dp).height(3.dp).background(InkSecondary.copy(alpha = 0.4f), RoundedCornerShape(3.dp)))
+        Spacer(Modifier.width(10.dp))
+        val mm = seconds / 60
+        val ss = seconds % 60
+        Text("%d:%02d".format(mm, ss), color = InkSecondary, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun GiftBubble(boxId: String, onClaim: (String) -> Unit) {
     Surface(
         color = Color(0xFFFFF3E0),
         shape = RoundedCornerShape(10.dp),
@@ -274,7 +454,7 @@ private fun GiftBubble(boxId: String) {
                 Text("Treasure box", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = InkPrimary)
                 Text("Box $boxId", fontSize = 12.sp, color = InkSecondary)
             }
-            Surface(color = WaGreen, shape = RoundedCornerShape(20.dp)) {
+            Surface(color = WaGreen, shape = RoundedCornerShape(20.dp), modifier = Modifier.clickable { onClaim(boxId) }) {
                 Text(
                     "Claim",
                     color = Color.White,
@@ -288,40 +468,173 @@ private fun GiftBubble(boxId: String) {
 }
 
 @Composable
-private fun InputBar(draft: String, onChange: (String) -> Unit, onSend: () -> Unit) {
+private fun InputBar(
+    draft: String,
+    onChange: (String) -> Unit,
+    onSendText: () -> Unit,
+    onAttachImage: () -> Unit,
+    onGift: () -> Unit,
+    recording: Boolean,
+    locked: Boolean,
+    onMicDown: () -> Unit,
+    onMicLock: () -> Unit,
+    onMicRelease: () -> Unit,
+    onMicCancel: () -> Unit,
+    onStopSend: () -> Unit
+) {
     Surface(color = Color.White, shadowElevation = 2.dp) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(8.dp)
         ) {
-            Surface(
-                color = Color(0xFFF0F2F5),
-                shape = RoundedCornerShape(22.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    if (draft.isEmpty()) {
-                        Text("Message", color = InkSecondary, fontSize = 16.sp)
+            if (recording) {
+                RecordingStrip(modifier = Modifier.weight(1f), locked = locked, onCancel = onMicCancel, onSend = onStopSend)
+            } else {
+                Icon(
+                    Icons.Filled.Image,
+                    contentDescription = "Send image",
+                    tint = InkSecondary,
+                    modifier = Modifier.size(26.dp).clickable { onAttachImage() }
+                )
+                Spacer(Modifier.width(10.dp))
+                Icon(
+                    Icons.Filled.CardGiftcard,
+                    contentDescription = "Send gift box",
+                    tint = Color(0xFFFF7D54),
+                    modifier = Modifier.size(26.dp).clickable { onGift() }
+                )
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    color = Color(0xFFF0F2F5),
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        if (draft.isEmpty()) {
+                            Text("Message", color = InkSecondary, fontSize = 16.sp)
+                        }
+                        BasicTextField(
+                            value = draft,
+                            onValueChange = onChange,
+                            textStyle = TextStyle(color = InkPrimary, fontSize = 16.sp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
-                    BasicTextField(
-                        value = draft,
-                        onValueChange = onChange,
-                        textStyle = TextStyle(color = InkPrimary, fontSize = 16.sp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(WaGreen)
-                    .clickable { if (draft.isNotBlank()) onSend() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(20.dp))
+            if (!recording && draft.isNotBlank()) {
+                SendCircle(onClick = onSendText)
+            } else if (!recording) {
+                MicButton(onDown = onMicDown, onLock = onMicLock, onRelease = onMicRelease, onCancel = onMicCancel)
             }
+        }
+    }
+}
+
+@Composable
+private fun SendCircle(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.size(44.dp).clip(CircleShape).background(WaGreen).clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun MicButton(onDown: () -> Unit, onLock: () -> Unit, onRelease: () -> Unit, onCancel: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(WaGreen)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    onDown()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull() ?: break
+                        val dy = change.position.y - down.position.y
+                        val dx = change.position.x - down.position.x
+                        if (dy < -140f) { onLock(); break }        // slide up: hands-free lock
+                        if (dx < -140f) { onCancel(); break }       // slide left: cancel
+                        if (change.changedToUp()) { onRelease(); break }
+                        change.consume()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Filled.Mic, contentDescription = "Hold to record", tint = Color.White, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun RecordingStrip(modifier: Modifier = Modifier, locked: Boolean, onCancel: () -> Unit, onSend: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
+        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFD9534F)))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            if (locked) "Recording. Tap send when done" else "Recording. Slide up to lock, left to cancel",
+            color = InkSecondary,
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f)
+        )
+        if (locked) {
+            Text("Cancel", color = Color(0xFFD9534F), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { onCancel() }.padding(horizontal = 8.dp))
+            SendCircle(onClick = onSend)
+        }
+    }
+}
+
+@Composable
+private fun SendBoxDialog(onDismiss: () -> Unit, onSend: (Int, Int, Int, String) -> Unit) {
+    var amount by remember { mutableStateOf("100") }
+    var count by remember { mutableStateOf("5") }
+    var desc by remember { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            Text(
+                "Send",
+                color = WaDeep,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable {
+                    onSend(1, amount.toIntOrNull() ?: 1, count.toIntOrNull() ?: 1, desc.trim())
+                }.padding(8.dp)
+            )
+        },
+        dismissButton = {
+            Text("Cancel", color = InkSecondary, modifier = Modifier.clickable { onDismiss() }.padding(8.dp))
+        },
+        title = { Text("Send a gift box", fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                DialogField("Total coins", amount) { amount = it.filter(Char::isDigit).take(7) }
+                Spacer(Modifier.height(10.dp))
+                DialogField("Number of slots", count) { count = it.filter(Char::isDigit).take(4) }
+                Spacer(Modifier.height(10.dp))
+                DialogField("Message (optional)", desc) { desc = it.take(60) }
+            }
+        }
+    )
+}
+
+@Composable
+private fun DialogField(label: String, value: String, onChange: (String) -> Unit) {
+    Column {
+        Text(label, fontSize = 12.sp, color = InkSecondary)
+        Spacer(Modifier.height(4.dp))
+        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF0F2F5)) {
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = TextStyle(color = InkPrimary, fontSize = 15.sp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+            )
         }
     }
 }

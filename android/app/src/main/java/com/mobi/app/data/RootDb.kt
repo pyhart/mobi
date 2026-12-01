@@ -129,6 +129,7 @@ object RootDb {
                 while (c.moveToNext()) {
                     val sender = c.getLong(1)
                     val type = c.getInt(3)
+                    val extra = c.getString(5)
                     out.add(
                         ChatMessage(
                             id = c.getLong(0),
@@ -136,7 +137,11 @@ object RootDb {
                             author = names[sender] ?: "",
                             text = c.getString(4) ?: "",
                             time = stamp(c.getLong(2)),
-                            boxId = boxId(type, c.getString(5))
+                            boxId = boxId(type, extra),
+                            type = type,
+                            imageUrl = extraStr(extra, "image_url", "imageUrl"),
+                            audioUrl = extraStr(extra, "media_url", "mediaUrl", "audio_url"),
+                            audioDuration = extraInt(extra, "media_duration", "duration")
                         )
                     )
                 }
@@ -150,6 +155,35 @@ object RootDb {
     }
 
     private fun boxId(type: Int, extraData: String?): String? = boxIdStr(extraData)
+
+    // Image and voice urls are stored inside the message's extra_data JSON; read the first key present.
+    private fun extraStr(extraData: String?, vararg keys: String): String? {
+        if (extraData.isNullOrBlank()) return null
+        return try {
+            val o = JSONObject(extraData)
+            for (k in keys) {
+                val v = o.optString(k, "")
+                if (v.isNotEmpty() && v != "null") return v
+            }
+            null
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun extraInt(extraData: String?, vararg keys: String): Int {
+        if (extraData.isNullOrBlank()) return 0
+        return try {
+            val o = JSONObject(extraData)
+            for (k in keys) {
+                val v = o.optInt(k, 0)
+                if (v > 0) return v
+            }
+            0
+        } catch (e: Exception) {
+            0
+        }
+    }
 
     // treasure_box_id may be a bare int OR a quoted string in extra_data; handle both.
     private fun boxIdStr(extraData: String?): String? {
