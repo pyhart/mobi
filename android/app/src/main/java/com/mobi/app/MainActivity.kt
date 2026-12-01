@@ -6,10 +6,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -18,18 +18,24 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.mobi.app.data.Session
 import com.mobi.app.ui.ChatThreadScreen
 import com.mobi.app.ui.ChatsScreen
 import com.mobi.app.ui.GrabberScreen
 import com.mobi.app.ui.HomeScreen
+import com.mobi.app.ui.LoginScreen
 import com.mobi.app.ui.ProfileScreen
 import com.mobi.app.ui.SettingsScreen
 import com.mobi.app.ui.theme.InkSecondary
@@ -57,6 +63,14 @@ private val tabs = listOf(
 
 @Composable
 fun AppRoot() {
+    val ctx = LocalContext.current
+    var loggedIn by remember { mutableStateOf(Session.loggedIn(ctx)) }
+
+    if (!loggedIn) {
+        LoginScreen(onSuccess = { loggedIn = true })
+        return
+    }
+
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination
@@ -100,7 +114,15 @@ fun AppRoot() {
             composable("chats") { ChatsScreen(onOpenChat = { name -> nav.navigate("chat/$name") }) }
             composable("grabber") { GrabberScreen() }
             composable("profile") { ProfileScreen(onOpenSettings = { nav.navigate("settings") }) }
-            composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
+            composable("settings") {
+                SettingsScreen(
+                    onBack = { nav.popBackStack() },
+                    onSignOut = {
+                        Session.clear(ctx)
+                        loggedIn = false
+                    }
+                )
+            }
             composable("chat/{name}") { entry ->
                 ChatThreadScreen(
                     name = entry.arguments?.getString("name").orEmpty(),

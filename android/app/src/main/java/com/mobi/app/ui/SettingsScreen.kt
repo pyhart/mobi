@@ -38,7 +38,7 @@ import com.mobi.app.ui.theme.WaDeep
 import com.mobi.app.ui.theme.WaGreen
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit) {
     var keepAlive by remember { mutableStateOf(true) }
     var bootStart by remember { mutableStateOf(true) }
     var notifyGrab by remember { mutableStateOf(true) }
@@ -58,8 +58,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
         GroupLabel("Account")
         CardGroup {
-            TextRow("Sign in") {}
-            TextRow("Sign out") {}
+            TextRow("Sign out", onClick = onSignOut)
         }
         GroupLabel("About")
         CardGroup {

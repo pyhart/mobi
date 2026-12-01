@@ -17,8 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
@@ -127,7 +127,7 @@ private fun MenuGroup(items: List<Triple<ImageVector, String, () -> Unit>>) {
                     Icon(icon, contentDescription = null, tint = WaDeep, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(14.dp))
                     Text(label, fontSize = 16.sp, color = InkPrimary, modifier = Modifier.weight(1f))
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = InkSecondary)
+                    Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = InkSecondary)
                 }
             }
         }
