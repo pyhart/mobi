@@ -54,6 +54,8 @@ class GrabberService : Service() {
             return START_NOT_STICKY
         }
         strategy = intent?.getStringExtra(EXTRA_STRATEGY) ?: Session.strategy(this)
+        // Opting into the grabber is what authorizes root use; chats consult the DB only after this.
+        Session.setGrabberEnabled(this, true)
         startForegroundSafe("Starting")
         acquireWakeLock()
         GrabberStatus.setRunning(true)
@@ -241,6 +243,7 @@ class GrabberService : Service() {
 
     private fun stopEverything() {
         running = false
+        Session.setGrabberEnabled(this, false)
         GrabberStatus.setRunning(false)
         GrabberStatus.setWatching(0)
         GrabberStatus.setNote("Stopped")

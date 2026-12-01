@@ -8,6 +8,7 @@ object Session {
     private const val KEY_EMAIL = "email"
     private const val KEY_UID = "user_id"
     private const val KEY_STRATEGY = "grab_strategy"
+    private const val KEY_GRABBER = "grabber_enabled"
 
     fun token(ctx: Context): String? =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TOKEN, null)
@@ -42,5 +43,14 @@ object Session {
 
     fun saveStrategy(ctx: Context, strategy: String) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_STRATEGY, strategy).apply()
+    }
+
+    // Root (reading MangaToon's toon_im_db) is only used once the grabber is turned on.
+    // Until then the app never spawns `su`, so no superuser prompt appears at startup.
+    fun grabberEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_GRABBER, false)
+
+    fun setGrabberEnabled(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_GRABBER, on).apply()
     }
 }

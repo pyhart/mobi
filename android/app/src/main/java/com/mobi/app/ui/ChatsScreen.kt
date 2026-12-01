@@ -74,6 +74,9 @@ private fun relTime(sec: Long): String {
     }
 }
 
+// Without root the only conversation list MangaToon exposes over REST is getGroupChatList,
+// which returns both group (type 6) and one-to-one (type 5) conversations in nested sections.
+// There is no REST source for system notices, so the Notifications tab stays empty here.
 private fun restGroups(ctx: Context): List<ChatSummary>? {
     return try {
         val token = Session.token(ctx) ?: return null
@@ -86,10 +89,15 @@ private fun restGroups(ctx: Context): List<ChatSummary>? {
             for (k in 0 until list.length()) {
                 val g = list.optJSONObject(k) ?: continue
                 val id = g.opt("conversation_id")?.toString() ?: continue
-                val last = firstNonEmpty(g, "last_message", "description", "content", "subtitle", "summary")
+                val type = g.optInt("type", 6)
+                // last_message is an object ({title|text, created_at}); fall back to flat fields.
+                val lm = g.optJSONObject("last_message")
+                val last = if (lm != null) firstNonEmpty(lm, "title", "text", "content")
+                else firstNonEmpty(g, "description", "content", "subtitle", "summary")
                 val unread = g.optInt("unread_count", g.optInt("unread", 0))
-                val ts = g.optLong("updated_at", g.optLong("last_message_at", 0L))
-                out.add(ChatSummary(id, g.optString("name", ""), last, relTime(ts), unread, true, "group"))
+                val ts = lm?.optLong("created_at", 0L)?.takeIf { it > 0 }
+                    ?: g.optLong("updated_at", g.optLong("last_message_at", 0L))
+                out.add(ChatSummary(id, g.optString("name", ""), last, relTime(ts), unread, type == 6, if (type == 6) "group" else "dm"))
             }
         }
         out
@@ -104,9 +112,13 @@ fun ChatsScreen(onOpenChat: () -> Unit) {
     var tab by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
 
-    // Live from the device DB (all conversation kinds); fall back to REST groups, then sample.
+    // REST by default (no root prompt). Only once the grabber is enabled do we read the
+    // on-device DB, which gives every conversation kind including private chats and notices.
     val convs by produceState<List<ChatSummary>?>(initialValue = null) {
-        value = withContext(Dispatchers.IO) { RootDb.conversations(ctx) ?: restGroups(ctx) }
+        value = withContext(Dispatchers.IO) {
+            if (Session.grabberEnabled(ctx)) RootDb.conversations(ctx) ?: restGroups(ctx)
+            else restGroups(ctx)
+        }
     }
     val all = convs ?: Sample.chats
     val groups = all.filter { it.kind == "group" }

@@ -15,11 +15,11 @@ Native Android client. Kotlin and Jetpack Compose. Package `com.mobi.app`.
 - `net/MtApi.kt` calls the confirmed endpoints: `loginEmail`, `getGroupChatList`, `syncMessage`, `treasureBox/list`, `treasureBox/detail`, `treasureBox/open`, `treasureBox/trigger`, `treasureBox/receiveRewards`.
 - `grab/GrabberService.kt` is a foreground service that watches MangaToon's on-device database for new gift boxes and claims them with the Instant or Last slot logic, mirroring `src/treasure.js`. See "How the grabber finds live boxes" below.
 - The Grabber screen reads live runtime from `grab/GrabberStatus.kt`: real running state, grabbed count, group count, and activity log. The sign-in screen stores the token the service and the API both use.
-- Chats read MangaToon's `toon_im_db` on the device through root in `data/RootDb.kt`. The conversation list and message threads come from the real `im_conversation`, `im_message`, and `im_user` tables, split into Messages (group and DM) and Notifications (system) by conversation type. Falls back to the REST group list, then sample, if root is unavailable.
+- Chats fetch over REST by default and never touch root at startup. The conversation list comes from `getGroupChatList` (groups and private chats, split by `type`) and threads from the REST sync. Only once the grabber is turned on (the one feature that needs root) does `Session.grabberEnabled` flip on, and then chats upgrade to the on-device `toon_im_db` through `data/RootDb.kt`, reading the real `im_conversation`, `im_message`, and `im_user` tables for every conversation kind including system notices. So the superuser prompt appears when the user opts into the grabber, not when they open the app.
 
 ## What is placeholder
 
-- Home cards use sample rows in `data/Sample.kt`. The home feed endpoint is not confirmed yet, so Home stays sample rather than guess it. Chats are live from the device database when root is granted.
+- Home cards use sample rows in `data/Sample.kt`. The home feed endpoint is not confirmed yet, so Home stays sample rather than guess it. Chats are live over REST (groups and private chats); notifications and live message threads fill in once the grabber is enabled and the device database is read.
 
 ## How the grabber finds live boxes
 

@@ -115,11 +115,15 @@ fun ChatThreadScreen(onBack: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     var replyTo by remember { mutableStateOf<ChatMessage?>(null) }
 
-    // Live messages from the device DB; fall back to the REST (stale) sync, then sample.
+    // REST sync by default (no root prompt). Only once the grabber is enabled do we read the
+    // device DB, which gives the live thread; otherwise the REST sync, then sample.
     val live by produceState<List<ChatMessage>?>(initialValue = null, sel?.conversationId) {
         val id = sel?.conversationId
         value = if (id.isNullOrEmpty()) null
-        else withContext(Dispatchers.IO) { RootDb.messages(ctx, id) ?: restMessages(ctx, id) }
+        else withContext(Dispatchers.IO) {
+            if (Session.grabberEnabled(ctx)) RootDb.messages(ctx, id) ?: restMessages(ctx, id)
+            else restMessages(ctx, id)
+        }
     }
     val messages = live ?: Sample.thread(name)
 
