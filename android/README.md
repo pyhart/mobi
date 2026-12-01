@@ -13,13 +13,33 @@ Native Android client. Kotlin and Jetpack Compose. Package `com.mobi.app`.
 
 - Request signing is ported from the toolkit in `net/Mt.kt` (MD5 sign, RSA PKCS1 toon_data, Caesar shift). Same salt and public key as `src/sign.js` and `src/mt.js`.
 - `net/MtApi.kt` calls the confirmed endpoints: `loginEmail`, `getGroupChatList`, `syncMessage`, `treasureBox/list`, `treasureBox/detail`, `treasureBox/open`, `treasureBox/trigger`, `treasureBox/receiveRewards`.
-- `grab/GrabberService.kt` is a foreground service that scans groups, triggers boxes, and claims them with the Instant or Last slot logic, mirroring `src/treasure.js`.
+- `grab/GrabberService.kt` is a foreground service that watches MangaToon's on-device database for new gift boxes and claims them with the Instant or Last slot logic, mirroring `src/treasure.js`. See "How the grabber finds live boxes" below.
 - The Grabber screen reads live runtime from `grab/GrabberStatus.kt`: real running state, grabbed count, group count, and activity log. The sign-in screen stores the token the service and the API both use.
 - Chats read MangaToon's `toon_im_db` on the device through root in `data/RootDb.kt`. The conversation list and message threads come from the real `im_conversation`, `im_message`, and `im_user` tables, split into Messages (group and DM) and Notifications (system) by conversation type. Falls back to the REST group list, then sample, if root is unavailable.
 
 ## What is placeholder
 
 - Home cards use sample rows in `data/Sample.kt`. The home feed endpoint is not confirmed yet, so Home stays sample rather than guess it. Chats are live from the device database when root is granted.
+
+## How the grabber finds live boxes
+
+Live group gift boxes are only reachable one way, and it is not the obvious one. This was confirmed by reverse engineering, not guessed:
+
+- REST is blind to live boxes. `/api/feeds/syncMessage` must be POST (GET returns 403), and even as POST it is a fixed cache about 20 hours stale: it ignores `min_id` and `limit` and returns the same window every call. `/api/feeds/syncConversation` returns only conversation metadata, no messages.
+- The realtime WebSocket (`ws-edge*.itoon.org`) only delivers empty "sync now" nudges to a secondary client. Signed in as the sole session for the account, over 180 seconds, every frame was `cmd=1` with an empty body. Full message bodies go only to the account's registered primary device, so our own client never receives box content.
+- The only component that holds live boxes is the real MangaToon app. It receives them as the primary device and writes them into `toon_im_db` in real time (a box dropped seconds ago is already in the table).
+
+So the grabber reads `toon_im_db` directly through root (`data/RootDb.kt`): each tick it pulls the DB and selects new `im_message` rows with `type = 7`, parsing `treasure_box_id` out of `extra_data` (which may be an int or a quoted string). On startup it seeds a cursor to the current max box id so it skips history, then claims only boxes that arrive afterward. The claim itself is the plain REST call `/api/treasureBox/open` with `id` and `conversation_id`, which works with just the account token (no root needed for the claim, only for discovery).
+
+Requirements and limits:
+
+- Needs root (device has Magisk) to read MangaToon's private database.
+- Needs the MangaToon app to be running and receiving, since it is what populates `toon_im_db`. On MIUI a backgrounded app is frozen and stops writing, so in practice MangaToon has to be in the foreground (or kept thawed). The grabber here is a companion to MangaToon, not a replacement for it.
+- The grabber status shows `Needs root + MangaToon open` when the database cannot be read.
+
+### Later plan: root-free grabbing
+
+The end goal is to drop the root and MangaToon-running requirements by having our own app act as the account's primary WebSocket device, so the server sends it full message bodies (with the box `treasure_box_id`) directly. That means replicating MangaToon's full IM client handshake well enough to be treated as primary rather than secondary. Our tests so far show a secondary client only gets empty nudges, so this needs more protocol work (the sign-in path in the decompiled `mobi.mangatoon.websocket` subscribers, and how the server decides which device receives bodies). Until that is cracked, the root `toon_im_db` watch above is the shipping path.
 
 ## Build
 

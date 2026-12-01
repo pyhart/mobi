@@ -19,21 +19,24 @@ object RootDb {
     @Volatile var available: Boolean = false
         private set
 
+    // Copy toon_im_db (+wal/+shm) out of MangaToon's private dir in ONE su invocation
+    // (root cp, then chmod so our uid can read). One su spawn per call keeps Magisk
+    // logging/latency down vs. one spawn per file.
     private fun pull(ctx: Context): File? {
-        var ok = false
+        val dir = File(ctx.filesDir, "imcache").apply { mkdirs() }
+        val sb = StringBuilder()
         for (name in parts) {
-            val dst = File(ctx.filesDir, name)
-            try {
-                val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "cat $SRC_DIR/$name"))
-                dst.outputStream().use { out -> p.inputStream.copyTo(out) }
-                val code = p.waitFor()
-                if (name == DB && code == 0 && dst.length() > 0) ok = true
-            } catch (e: Exception) {
-                return null
-            }
+            sb.append("cp -f $SRC_DIR/$name ${dir.absolutePath}/$name 2>/dev/null; ")
         }
-        val main = File(ctx.filesDir, DB)
-        return if (ok && main.exists()) main else null
+        sb.append("chmod 666 ${dir.absolutePath}/$DB* 2>/dev/null")
+        return try {
+            val p = Runtime.getRuntime().exec(arrayOf("su", "-c", sb.toString()))
+            p.waitFor()
+            val main = File(dir, DB)
+            if (main.exists() && main.length() > 0) main else null
+        } catch (e: Exception) {
+            null
+        }
     }
 
     private fun open(ctx: Context): SQLiteDatabase? {
@@ -136,13 +139,72 @@ object RootDb {
         }
     }
 
-    private fun boxId(type: Int, extraData: String?): String? {
+    private fun boxId(type: Int, extraData: String?): String? = boxIdStr(extraData)
+
+    // treasure_box_id may be a bare int OR a quoted string in extra_data; handle both.
+    private fun boxIdStr(extraData: String?): String? {
         if (extraData.isNullOrBlank()) return null
         return try {
-            val id = JSONObject(extraData).optLong("treasure_box_id", 0L)
-            if (id > 0) id.toString() else null
+            val v = JSONObject(extraData).opt("treasure_box_id") ?: return null
+            val s = v.toString()
+            if (s.isEmpty() || s == "0" || s == "null") null else s
         } catch (e: Exception) {
             null
+        }
+    }
+
+    /** A live gift box as stored by the MangaToon app in toon_im_db (type=7 message). */
+    data class LiveBox(
+        val boxId: String,
+        val conversationId: String,
+        val messageId: Long,
+        val senderUid: Long,
+        val createdAt: Long
+    )
+
+    /** Highest type=7 message id currently in the DB, used to seed the cursor so we skip
+     *  historical boxes on startup. null = DB unavailable (no root / MangaToon not populating). */
+    fun maxBoxMessageId(ctx: Context): Long? {
+        val db = open(ctx) ?: run { available = false; return null }
+        available = true
+        return try {
+            db.rawQuery("SELECT MAX(messageId) FROM im_message WHERE type = 7", null).use { c ->
+                if (c.moveToNext()) c.getLong(0) else 0L
+            }
+        } catch (e: Exception) {
+            null
+        } finally {
+            db.close()
+        }
+    }
+
+    /** type=7 boxes with messageId > sinceMessageId, oldest first. Own-account boxes
+     *  (senderUid == myUid) are skipped. null = DB unavailable. */
+    fun newBoxes(ctx: Context, sinceMessageId: Long, myUid: Long): List<LiveBox>? {
+        val db = open(ctx) ?: run { available = false; return null }
+        available = true
+        return try {
+            val out = ArrayList<LiveBox>()
+            db.rawQuery(
+                "SELECT messageId, conversationId, createAt, senderUid, extraData FROM im_message " +
+                    "WHERE type = 7 AND messageId > ? ORDER BY messageId ASC",
+                arrayOf(sinceMessageId.toString())
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val mid = c.getLong(0)
+                    val conv = c.getString(1) ?: continue
+                    val created = c.getLong(2)
+                    val sender = c.getLong(3)
+                    if (myUid != 0L && sender == myUid) continue
+                    val box = boxIdStr(c.getString(4)) ?: continue
+                    out.add(LiveBox(box, conv, mid, sender, created))
+                }
+            }
+            out
+        } catch (e: Exception) {
+            null
+        } finally {
+            db.close()
         }
     }
 }
