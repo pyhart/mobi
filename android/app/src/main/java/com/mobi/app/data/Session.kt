@@ -6,6 +6,7 @@ object Session {
     private const val PREFS = "mobi_session"
     private const val KEY_TOKEN = "access_token"
     private const val KEY_EMAIL = "email"
+    private const val KEY_STRATEGY = "grab_strategy"
 
     fun token(ctx: Context): String? =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TOKEN, null)
@@ -25,4 +26,11 @@ object Session {
     }
 
     fun loggedIn(ctx: Context): Boolean = !token(ctx).isNullOrEmpty()
+
+    fun strategy(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_STRATEGY, "instant") ?: "instant"
+
+    fun saveStrategy(ctx: Context, strategy: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_STRATEGY, strategy).apply()
+    }
 }

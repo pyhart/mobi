@@ -12,7 +12,7 @@ class BootReceiver : BroadcastReceiver() {
         if (!Session.loggedIn(context)) return
         val svc = Intent(context, GrabberService::class.java).apply {
             action = GrabberService.ACTION_START
-            putExtra(GrabberService.EXTRA_STRATEGY, "instant")
+            putExtra(GrabberService.EXTRA_STRATEGY, Session.strategy(context))
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(svc)

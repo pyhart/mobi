@@ -14,11 +14,11 @@ Native Android client. Kotlin and Jetpack Compose. Package `com.mobi.app`.
 - Request signing is ported from the toolkit in `net/Mt.kt` (MD5 sign, RSA PKCS1 toon_data, Caesar shift). Same salt and public key as `src/sign.js` and `src/mt.js`.
 - `net/MtApi.kt` calls the confirmed endpoints: `loginEmail`, `getGroupChatList`, `syncMessage`, `treasureBox/list`, `treasureBox/detail`, `treasureBox/open`, `treasureBox/trigger`, `treasureBox/receiveRewards`.
 - `grab/GrabberService.kt` is a foreground service that scans groups, triggers boxes, and claims them with the Instant or Last slot logic, mirroring `src/treasure.js`.
+- The Grabber screen reads live runtime from `grab/GrabberStatus.kt`: real running state, grabbed count, group count, and activity log. The sign-in screen stores the token the service and the Chats list both use.
 
 ## What is placeholder
 
-- The lists shown on Home and Chats use sample rows in `data/Sample.kt` so the layout is complete. Replace with live calls once a session token is stored by the login flow.
-- Sign in UI is not built yet. The grabber reads the token from `data/Session.kt`, which is empty until a login screen or token import writes it.
+- Home cards and chat message threads use sample rows in `data/Sample.kt`. The message text and home feed field schemas are not captured from the app yet, so these stay sample rather than guess field names. The Chats Messages tab is live once signed in.
 
 ## Build
 

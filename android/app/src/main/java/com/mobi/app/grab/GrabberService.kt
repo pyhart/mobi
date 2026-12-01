@@ -47,6 +47,7 @@ class GrabberService : Service() {
         strategy = intent?.getStringExtra(EXTRA_STRATEGY) ?: "instant"
         startForegroundSafe(statusText("Starting"))
         acquireWakeLock()
+        GrabberStatus.setRunning(true)
         if (!running) {
             running = true
             worker = Thread { loop() }.apply { isDaemon = true; start() }
@@ -85,6 +86,7 @@ class GrabberService : Service() {
 
     private fun scanTick(token: String, full: Boolean) {
         val groups = groupList(token)
+        GrabberStatus.setGroups(groups.size)
         for (g in groups) {
             if (!running) return
             val convId = g.first
@@ -129,25 +131,31 @@ class GrabberService : Service() {
             return
         }
         val deadline = System.currentTimeMillis() + 45000
-        while (running && System.currentTimeMillis() < deadline) {
-            val d = MtApi.boxDetail(token, boxId, 0).optJSONObject("data") ?: JSONObject()
-            val total = d.optInt("total_count", 0)
-            val opened = d.optInt("opened_count", 0)
-            if (total > 0 && opened >= total) {
-                handled.add(boxId)
-                return
+        GrabberStatus.setWatching(GrabberStatus.watching.value + 1)
+        try {
+            while (running && System.currentTimeMillis() < deadline) {
+                val d = MtApi.boxDetail(token, boxId, 0).optJSONObject("data") ?: JSONObject()
+                val total = d.optInt("total_count", 0)
+                val opened = d.optInt("opened_count", 0)
+                if (total > 0 && opened >= total) {
+                    handled.add(boxId)
+                    GrabberStatus.addLog("missed", "Box $boxId already full")
+                    return
+                }
+                if (total > 0 && opened >= total - 1) {
+                    grab(token, boxId, convId)
+                    return
+                }
+                try {
+                    Thread.sleep(1200)
+                } catch (e: InterruptedException) {
+                    return
+                }
             }
-            if (total > 0 && opened >= total - 1) {
-                grab(token, boxId, convId)
-                return
-            }
-            try {
-                Thread.sleep(1200)
-            } catch (e: InterruptedException) {
-                return
-            }
+            grab(token, boxId, convId)
+        } finally {
+            GrabberStatus.setWatching(maxOf(0, GrabberStatus.watching.value - 1))
         }
-        grab(token, boxId, convId)
     }
 
     private fun grab(token: String, boxId: String, convId: String) {
@@ -156,10 +164,14 @@ class GrabberService : Service() {
         val r = MtApi.boxOpen(token, boxId, convId)
         if (r.optString("status") == "success") {
             grabbed++
+            GrabberStatus.incGrabbed()
+            GrabberStatus.addLog("grabbed", "Box $boxId")
             try {
                 MtApi.receiveRewards(token)
             } catch (e: Exception) {
             }
+        } else {
+            GrabberStatus.addLog("failed", "Box $boxId " + r.optString("message", ""))
         }
     }
 
@@ -243,6 +255,8 @@ class GrabberService : Service() {
 
     private fun stopEverything() {
         running = false
+        GrabberStatus.setRunning(false)
+        GrabberStatus.setWatching(0)
         worker?.interrupt()
         worker = null
         try {

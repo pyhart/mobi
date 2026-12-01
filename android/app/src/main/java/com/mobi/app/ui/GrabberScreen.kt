@@ -21,6 +21,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,8 +34,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mobi.app.data.Sample
+import com.mobi.app.data.Session
 import com.mobi.app.grab.GrabberService
+import com.mobi.app.grab.GrabberStatus
 import com.mobi.app.ui.theme.InkPrimary
 import com.mobi.app.ui.theme.InkSecondary
 import com.mobi.app.ui.theme.Mango
@@ -44,9 +46,12 @@ import com.mobi.app.ui.theme.WaGreen
 @Composable
 fun GrabberScreen() {
     val ctx = LocalContext.current
-    var enabled by remember { mutableStateOf(false) }
-    var strategy by remember { mutableStateOf("instant") }
-    val state = Sample.grabber
+    val enabled by GrabberStatus.running.collectAsState()
+    val grabbed by GrabberStatus.grabbed.collectAsState()
+    val watching by GrabberStatus.watching.collectAsState()
+    val groups by GrabberStatus.groups.collectAsState()
+    val log by GrabberStatus.log.collectAsState()
+    var strategy by remember { mutableStateOf(Session.strategy(ctx)) }
 
     Column(
         modifier = Modifier.fillMaxSize().background(Color(0xFFF7F8FA)).verticalScroll(rememberScrollState())
@@ -61,13 +66,12 @@ fun GrabberScreen() {
 
         StatusCard(
             enabled = enabled,
-            onToggle = {
-                enabled = it
+            onToggle = { on ->
                 val intent = Intent(ctx, GrabberService::class.java).apply {
-                    action = if (it) GrabberService.ACTION_START else GrabberService.ACTION_STOP
+                    action = if (on) GrabberService.ACTION_START else GrabberService.ACTION_STOP
                     putExtra(GrabberService.EXTRA_STRATEGY, strategy)
                 }
-                if (it && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     ctx.startForegroundService(intent)
                 } else {
                     ctx.startService(intent)
@@ -75,9 +79,15 @@ fun GrabberScreen() {
             }
         )
 
-        StrategyCard(strategy = strategy, onSelect = { strategy = it })
+        StrategyCard(
+            strategy = strategy,
+            onSelect = {
+                strategy = it
+                Session.saveStrategy(ctx, it)
+            }
+        )
 
-        StatsCard(grabbed = state.grabbedTotal, watching = state.watching, groups = state.groups)
+        StatsCard(grabbed = grabbed, watching = watching, groups = groups)
 
         Text(
             "Recent activity",
@@ -86,7 +96,16 @@ fun GrabberScreen() {
             color = InkPrimary,
             modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp)
         )
-        state.log.forEach { entry -> LogRow(entry.at, entry.result, entry.detail) }
+        if (log.isEmpty()) {
+            Text(
+                "No activity yet",
+                fontSize = 14.sp,
+                color = InkSecondary,
+                modifier = Modifier.padding(start = 16.dp, top = 4.dp)
+            )
+        } else {
+            log.forEach { entry -> LogRow(entry.at, entry.result, entry.detail) }
+        }
         Spacer(Modifier.height(24.dp))
     }
 }
