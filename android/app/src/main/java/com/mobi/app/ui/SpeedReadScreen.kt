@@ -66,8 +66,8 @@ fun SpeedReadScreen(onBack: () -> Unit) {
 
     fun start() {
         val total = target.toIntOrNull()?.coerceIn(1, 100000) ?: 100
-        val startEp = novel?.firstEpisodeId
-        if (startEp.isNullOrEmpty()) { result = "This title has no readable episode."; return }
+        val startEp: String = novel?.firstEpisodeId?.takeIf { it.isNotEmpty() }
+            ?: run { result = "This title has no readable episode."; return }
         running = true; done = 0; failed = 0; result = ""
         val token = Session.token(ctx)
         val t0 = System.currentTimeMillis()
