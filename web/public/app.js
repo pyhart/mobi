@@ -581,10 +581,24 @@ $$("#chat-menu .pm-item").forEach((b) => b.addEventListener("click", async () =>
     const last = curMsgs.filter((m) => m.serverId).slice(-1)[0];
     const r = await api("/api/chat/markRead", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: chat.id, messageId: last ? last.serverId : 0 }) });
     toast(r.ok ? "marked as read" : "could not mark read" + (r.msg ? ": " + r.msg : ""));
+  } else if (cm === "gift") {
+    sendGiftBox();
   } else if (cm === "clear") {
     setContactOv(chat.id, {}); applyContactOv(); toast("reset");
   }
 }));
+async function sendGiftBox() {
+  if (!chat || chat.kind !== "group") return toast("gift boxes go to groups");
+  const amount = parseInt(prompt("Points to put in the box", "3") || "", 10);
+  if (!amount || amount < 1) return;
+  const count = parseInt(prompt("How many people can claim it", "3") || "", 10);
+  if (!count || count < 1) return;
+  if (!confirm(`Send a gift box of ${amount} point${amount > 1 ? "s" : ""} for ${count} to this group?`)) return;
+  toast("sending gift box...");
+  const r = await api("/api/treasure/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: chat.id, type: 1, amount, count, desc: "" }) });
+  if (r.ok) { toast("gift box sent"); loadMessages(); }
+  else toast("send failed" + (r.msg ? ": " + r.msg : ""));
+}
 $("#chat-photo-file").addEventListener("change", (e) => {
   const f = e.target.files[0]; if (!f) return; e.target.value = "";
   readFileAsDataURL(f, (d) => { const o = contactOv(chat.id); o.photo = d; setContactOv(chat.id, o); applyContactOv(); toast("photo set for this chat"); });

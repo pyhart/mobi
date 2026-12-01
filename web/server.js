@@ -369,11 +369,14 @@ const routes = {
     } catch (e) { sendJson(res, 200, { ok: false, error: e.message }); }
   },
   "POST /api/treasure/send": async (req, res) => {
-    const { conversationId, id } = await readBody(req);
+    const { conversationId, type, amount, count, desc } = await readBody(req);
     if (!conversationId) return sendJson(res, 400, { error: "conversationId required" });
+    const t = Number(type) === 2 ? 2 : 1;
+    const amt = Math.max(1, Math.floor(Number(amount) || 1));
+    const cnt = Math.max(1, Math.floor(Number(count) || 1));
     const token = getToken();
-    const body = `conversation_id=${encodeURIComponent(conversationId)}&id=${encodeURIComponent(id || "")}`;
-    const r = await call("/api/treasureBox/send", { _token: token }, body);
+    const body = `type=${t}&total_amount=${amt}&total_count=${cnt}&conversation_id=${encodeURIComponent(conversationId)}&desc=${encodeURIComponent(desc || "")}`;
+    const r = await call("/api/treasureBox/exchangeAndSend", { _token: token }, body);
     let j = {}; try { j = JSON.parse(r.body); } catch {}
     sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "", data: j.data || null });
   },

@@ -112,10 +112,12 @@ The `data` blob is built with the same `toon_data` function, keyed on `s`. In ot
 |---|---|---|---|
 | Gift list | GET | `/api/v2/mangatoon-api/reward/giftList` | none |
 | Send a gift | POST | `/api/v2/mangatoon-api/reward/send` | `content_id`, `count` |
-| Treasure box (group red packet) | POST | `/api/treasureBox/send` | `conversation_id`, amount (partial) |
-| Open a box | POST | `/api/treasureBox/open` | box id |
+| Send a treasure box (group) | POST | `/api/treasureBox/exchangeAndSend` | `type`, `total_amount`, `total_count`, `conversation_id`, `desc` |
+| Open a box | POST | `/api/treasureBox/open` | `id`, `conversation_id` |
 
 What I found here: `reward/send` only sends `content_id` and `count`. It never sends a coin amount. So the server takes the coins off your account by itself, the app can't make gifts appear out of nothing. This is the same as the points system. Whether `count` is capped by how many coins you actually have is decided on their server, so there's no way to tell from the code alone.
+
+Treasure box send (`exchangeAndSend`): `type` is 1 for a points box or 2 for a coins box, `total_amount` is the total points or coins put in, `total_count` is how many people can claim, `desc` is the caption. Confirmed live: the minimum is 3 members and the amount must be at least the member count, both enforced on the server (`total_count` below 3 returns "You'll have to send to 3 members at least", amount below count returns "params error"). Rejected sends do not deduct anything. A valid 3 points / 3 members box sent successfully and deducted 3 points.
 
 ## Real time (notes only)
 
