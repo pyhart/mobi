@@ -86,7 +86,7 @@ private fun restMessages(ctx: Context, convId: String): List<ChatMessage>? {
             val time = if (created > 0) hm.format(Date(created * 1000)) else ""
             out.add(
                 ChatMessage(
-                    id = m.optString("message_id", m.optString("id", i.toString())),
+                    id = m.optLong("message_id", m.optLong("id", i.toLong())),
                     fromMe = uid.isNotEmpty() && sender == uid,
                     author = sender,
                     text = m.optString("title", ""),
