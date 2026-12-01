@@ -419,28 +419,42 @@ async function openChat(conv, from) {
   await loadMessages();
 }
 
+function mapServerMsg(m, i) {
+  const mine = !!(ME && String(m.fromUserId) === String(ME.id));
+  if (m.type === 1 && !m.text && !m.image && !m.sticker && !m.audio) return { mid: i, serverId: m.id, who: "sys", text: m.text || "", retracted: false };
+  const p = parseMsg(m.text || "");
+  return {
+    mid: i, serverId: m.id,
+    who: mine ? "me" : "them",
+    sender: mine ? null : (m.fromName || p.sender || null),
+    userId: mine ? null : m.fromUserId,
+    text: m.text != null && m.fromName ? m.text : p.text,
+    image: m.image || null, audio: m.audio || null, audioDuration: m.audioDuration || 0, sticker: m.sticker || null,
+    quote: m.reply ? { text: m.reply.text || "", serverId: m.reply.id } : null,
+    retracted: !!m.retracted,
+  };
+}
+function cachedMessages() {
+  return ((chats()[chat.id] || {}).messages || []).map((m, i) => (m.who ? { ...m, mid: i } : { mid: i, who: m.sys ? "sys" : (m.mine ? "me" : "them"), sender: m.sender || null, text: m.text, quote: m.quote || null }));
+}
 async function loadMessages() {
-  const box = $("#chat-messages"); box.innerHTML = '<p class="muted">loading...</p>';
-  let list = [];
-  if (chat.kind === "group") {
-    const r = await api("/api/messages?conversationId=" + encodeURIComponent(chat.id));
-    const server = r.messages || [];
-    if (server.length) {
-      list = server.map((m, i) => {
-        const mine = !!(ME && m.fromUserId === ME.id);
-        if (m.type === 1) return { mid: i, who: "sys", sender: null, text: m.text, quote: null };
-        const p = parseMsg(m.text);
-        return { mid: i, who: mine ? "me" : "them", sender: mine ? null : (p.sender || "Member"), userId: mine ? null : m.fromUserId, text: p.text, quote: null };
-      });
-      const c = chats(); if (c[chat.id]) { c[chat.id].messages = list; c[chat.id].lastText = list[list.length - 1].text; saveChats(c); }
-    } else {
-      list = ((chats()[chat.id] || {}).messages || []).map((m, i) => ({ ...m, mid: i }));
-    }
-  } else {
-    list = ((chats()[chat.id] || {}).messages || []).map((m, i) => ({ mid: i, who: m.sys ? "sys" : (m.mine ? "me" : "them"), sender: m.sender || null, text: m.text, quote: m.quote || null }));
+  const box = $("#chat-messages");
+  const cached = cachedMessages();
+  if (cached.length) renderMessages(cached);
+  else box.innerHTML = '<p class="muted">loading...</p>';
+  const r = await api("/api/messages?conversationId=" + encodeURIComponent(chat.id));
+  const server = r.messages || [];
+  if (server.length) {
+    const list = server.map(mapServerMsg).filter((m) => !m.retracted);
+    const c = chats(); if (!c[chat.id]) c[chat.id] = { id: chat.id };
+    c[chat.id].messages = list.map((m) => ({ who: m.who, sender: m.sender, userId: m.userId, text: m.text, image: m.image, audio: m.audio, audioDuration: m.audioDuration, sticker: m.sticker, quote: m.quote, serverId: m.serverId }));
+    const last = list[list.length - 1];
+    if (last) c[chat.id].lastText = last.sticker ? "sticker" : last.image ? "photo" : last.audio ? "voice message" : last.text;
+    saveChats(c);
+    renderMessages(list);
+  } else if (!cached.length) {
+    box.innerHTML = `<p class="muted">no messages yet${chat.kind === "group" ? "." : ", say hi."}</p>`;
   }
-  renderMessages(list);
-  if (!list.length) box.innerHTML = `<p class="muted">no messages yet${chat.kind === "group" ? "." : ", say hi."}</p>`;
 }
 
 function renderMessages(list) {
@@ -459,13 +473,34 @@ function renderMsg(m) {
   const b = document.createElement("div"); b.className = "bubble " + m.who;
   if (m.quote) {
     const q = document.createElement("span"); q.className = "q jump";
-    q.textContent = (m.quote.sender ? m.quote.sender + ": " : "") + m.quote.text;
-    q.addEventListener("click", (e) => { e.stopPropagation(); jumpTo(m.quote.mid); });
+    q.textContent = (m.quote.sender ? m.quote.sender + ": " : "") + (m.quote.text || "message");
+    q.addEventListener("click", (e) => { e.stopPropagation(); jumpTo(m.quote.mid != null ? m.quote.mid : midForServerId(m.quote.serverId)); });
     b.appendChild(q);
   }
-  const tx = document.createElement("span"); tx.textContent = m.text; b.appendChild(tx);
+  if (m.sticker) { const img = document.createElement("img"); img.className = "msg-sticker"; img.src = m.sticker; b.appendChild(img); b.classList.add("media"); }
+  else if (m.image) { const img = document.createElement("img"); img.className = "msg-image"; img.src = m.image; img.addEventListener("click", (e) => { e.stopPropagation(); window.open(m.image, "_blank"); }); b.appendChild(img); b.classList.add("media"); }
+  else if (m.audio) {
+    const au = document.createElement("audio"); au.className = "msg-audio"; au.controls = true; au.src = m.audio;
+    b.appendChild(au); b.classList.add("media");
+    if (m.audioDuration) { const d = document.createElement("span"); d.className = "msg-dur"; d.textContent = Math.round(m.audioDuration / 1000) + "s"; b.appendChild(d); }
+  }
+  if (m.text) { const tx = document.createElement("span"); tx.textContent = m.text; b.appendChild(tx); }
   wrap.appendChild(b); attachSwipe(wrap, m);
+  if (m.who === "me" && m.serverId) {
+    wrap.addEventListener("contextmenu", (e) => { e.preventDefault(); deleteMessage(m); });
+    let lt; wrap.addEventListener("pointerdown", () => { lt = setTimeout(() => deleteMessage(m), 650); });
+    ["pointerup", "pointerleave", "pointermove"].forEach((ev) => wrap.addEventListener(ev, () => clearTimeout(lt)));
+  }
   return wrap;
+}
+function midForServerId(sid) { const m = curMsgs.find((x) => String(x.serverId) === String(sid)); return m ? m.mid : -1; }
+async function deleteMessage(m) {
+  if (!m.serverId || !confirm("Delete this message?")) return;
+  const r = await api("/api/message/delete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: chat.id, messageId: m.serverId }) });
+  if (r.ok) {
+    const c = chats(); if (c[chat.id] && c[chat.id].messages) { c[chat.id].messages = c[chat.id].messages.filter((x) => String(x.serverId) !== String(m.serverId)); saveChats(c); }
+    curMsgs = curMsgs.filter((x) => x.mid !== m.mid); renderMessages(curMsgs.map((x, i) => ({ ...x, mid: i }))); toast("deleted");
+  } else toast("could not delete" + (r.msg ? ": " + r.msg : ""));
 }
 function attachSwipe(wrap, m) {
   let sx = 0, sy = 0, drag = false, decided = false, horiz = false, dx = 0;
@@ -490,7 +525,7 @@ function jumpTo(mid) {
 
 /* reply */
 function setReply(m) {
-  replyTo = { mid: m.mid, sender: m.who === "me" ? "You" : (m.sender || ""), text: m.text };
+  replyTo = { mid: m.mid, serverId: m.serverId, sender: m.who === "me" ? "You" : (m.sender || ""), text: m.text || (m.image ? "photo" : m.sticker ? "sticker" : m.audio ? "voice message" : "") };
   $("#reply-bar-text").textContent = (replyTo.sender ? replyTo.sender + ": " : "") + replyTo.text;
   $("#reply-bar").classList.remove("hidden"); $("#chat-input").focus();
 }
@@ -500,7 +535,8 @@ $("#reply-cancel").addEventListener("click", cancelReply);
 $("#chat-form").addEventListener("submit", async (e) => {
   e.preventDefault(); const input = $("#chat-input"); const text = input.value.trim(); if (!text || !chat) return;
   input.value = "";
-  const quote = replyTo ? { mid: replyTo.mid, sender: replyTo.sender, text: replyTo.text } : null;
+  const repliedId = replyTo ? replyTo.serverId : null;
+  const quote = replyTo ? { mid: replyTo.mid, serverId: replyTo.serverId, sender: replyTo.sender, text: replyTo.text } : null;
   const mid = curMsgs.length;
   const msg = { mid, who: "me", sender: null, text, quote };
   curMsgs.push(msg); $("#chat-messages").appendChild(renderMsg(msg));
@@ -508,8 +544,9 @@ $("#chat-form").addEventListener("submit", async (e) => {
   addLocalMessage(chat.id, { text, mine: true, at: Date.now(), quote });
   upsertChat({ id: chat.id, at: Date.now() });
   cancelReply();
-  const r = await api("/api/chat/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: chat.id, text }) });
-  if (!r.ok) toast(chat.kind === "group" ? ("send failed" + (r.msg ? ": " + r.msg : "")) : "saved on device (server DM endpoint pending)");
+  const r = await api("/api/chat/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: chat.id, text, repliedId, repliedText: quote ? quote.text : null }) });
+  if (r.ok) { loadMessages(); }
+  else toast("send failed" + (r.msg ? ": " + r.msg : ""));
 });
 
 /* in-chat search (telegram style) */
@@ -849,7 +886,13 @@ $("#logo-file").addEventListener("change", (e) => {
 $("#logo-clear").addEventListener("click", () => { store.del("mobi-logo"); applyBranding(); toast("logo removed"); });
 $("#pf-avatar-file").addEventListener("change", (e) => {
   const f = e.target.files[0]; if (!f) return;
-  const a = $("#pf-avatar"); readFileAsDataURL(f, (d) => { a.style.backgroundImage = `url('${d}')`; a.textContent = ""; toast("preview set; upload to server coming with avatar endpoint"); });
+  const a = $("#pf-avatar");
+  readFileAsDataURL(f, async (d) => {
+    a.style.backgroundImage = `url('${d}')`; a.textContent = ""; toast("uploading...");
+    const r = await api("/api/me/avatar", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dataUrl: d }) });
+    if (r.ok) { toast("profile photo updated"); api("/api/me").then((m) => { ME = m.user || ME; renderMeAvatar(); }); }
+    else toast("upload failed" + (r.msg ? ": " + r.msg : ""));
+  });
 });
 
 /* pwa install */

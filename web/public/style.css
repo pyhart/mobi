@@ -218,6 +218,11 @@ input:focus{outline:2px solid var(--ink);outline-offset:1px;border-color:var(--i
 .messages{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:4px 2px;background:var(--chat-bg) center/cover no-repeat;background-attachment:local}
 .messages.has-bg{background-image:var(--bg-img);background-size:cover;background-position:center}
 .messages.has-bg .bubble.them{background:var(--surface)}
+.bubble.media{padding:4px}
+.msg-image{max-width:220px;max-height:260px;border-radius:12px;display:block;cursor:pointer}
+.msg-sticker{width:120px;height:120px;object-fit:contain;display:block}
+.msg-audio{max-width:220px;height:36px;display:block}
+.msg-dur{font-size:11px;opacity:.7;padding:0 6px}
 .switch{position:relative;display:inline-block;width:44px;height:26px}
 .switch input{opacity:0;width:0;height:0;position:absolute}
 .sw-track{position:absolute;inset:0;border-radius:26px;background:var(--line2);transition:.2s;cursor:pointer}
