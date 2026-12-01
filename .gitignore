@@ -2,3 +2,17 @@
 .claude/
 .mt-autograb.json
 devdata/
+
+node_modules/
+
+android/.gradle/
+android/build/
+android/app/build/
+android/captures/
+android/local.properties
+android/.idea/
+android/*.iml
+android/.kotlin/
+*.apk
+*.aab
+.DS_Store
