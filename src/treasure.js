@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { call } = require("./mt");
 const { getToken } = require("./session");
+const imdb = require("./imdb");
 
 const STATE_FILE = path.join(__dirname, "..", ".mt-autograb.json");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -223,14 +224,37 @@ async function scanOnce() {
   }
 }
 
+const DB_BOX_MAX_AGE_SEC = 600;
+
+function boxAgeSec(at) {
+  if (!at) return Infinity;
+  const sec = at > 1e12 ? Math.floor(at / 1000) : at;
+  return Date.now() / 1000 - sec;
+}
+
+function scanDb() {
+  if (!state.enabled || !getToken() || !imdb.available()) return;
+  let boxes = [];
+  try { boxes = imdb.liveBoxes(50); } catch { return; }
+  runtime.dbBoxes = boxes.length;
+  for (const b of boxes) {
+    if (b.status === "-1") continue;
+    if (handled.has(b.boxId) || watching.has(b.boxId)) continue;
+    if (boxAgeSec(b.at) > DB_BOX_MAX_AGE_SEC) continue;
+    watchBox(b.boxId, b.conversationId);
+  }
+}
+
 function tick() {
   if (runtime.scanning && runtime.scanStartedAt && Date.now() - runtime.scanStartedAt > SCAN_WATCHDOG_MS) runtime.scanning = false;
+  scanDb();
   scanOnce();
 }
 
 function startLoop() {
   if (loopTimer) return;
   loopTimer = setInterval(tick, TICK_MS);
+  scanDb();
   scanOnce();
 }
 
@@ -255,6 +279,8 @@ function getStatus() {
     authError: runtime.authError || null,
     grabbedTotal: state.grabbedTotal || 0,
     lastGrab: state.lastGrab,
+    db: imdb.status(),
+    dbBoxes: runtime.dbBoxes || 0,
     log: state.log.slice(0, 10),
   };
 }

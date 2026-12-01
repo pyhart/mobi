@@ -1,3 +1,9 @@
+try { require("node:sqlite"); } catch {
+  const { spawnSync } = require("node:child_process");
+  const r = spawnSync(process.execPath, ["--experimental-sqlite", "--no-warnings", __filename, ...process.argv.slice(2)], { stdio: "inherit" });
+  process.exit(r.status == null ? 0 : r.status);
+}
+
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -11,6 +17,7 @@ const os = require("node:os");
 const { getProfile, updateFields, setAvatar } = require("../src/profile");
 const { getToken, sessionInfo, saveToken, clearToken } = require("../src/session");
 const autograb = require("../src/treasure");
+const imdb = require("../src/imdb");
 
 const PORT = Number(process.env.PORT) || 8799;
 const PUBLIC = path.join(__dirname, "public");
@@ -227,6 +234,12 @@ const routes = {
     sendJson(res, 200, { groups: out });
   },
   "GET /api/conversations": async (req, res) => {
+    if (imdb.available()) {
+      try {
+        const list = imdb.conversations();
+        if (list.length) return sendJson(res, 200, { conversations: list, source: "db", db: imdb.status() });
+      } catch {}
+    }
     const token = getToken();
     const r = await call("/api/feeds/getGroupChatList", token ? { _token: token } : {});
     let j = {}; try { j = JSON.parse(r.body); } catch {}
@@ -234,10 +247,13 @@ const routes = {
     (Array.isArray(j.data) ? j.data : []).forEach((sec) => {
       (Array.isArray(sec.list) ? sec.list : []).forEach((g) => out.push({
         id: g.conversation_id, name: g.name, image: g.image_url || null,
-        type: g.type, lastText: (g.last_message && (g.last_message.title || g.last_message.text)) || "", at: g.last_message && g.last_message.created_at,
+        type: g.type, kind: g.type === 6 ? "group" : "user", lastText: (g.last_message && (g.last_message.title || g.last_message.text)) || "", at: g.last_message && g.last_message.created_at,
       }));
     });
-    sendJson(res, 200, { conversations: out, status: r.status });
+    sendJson(res, 200, { conversations: out, source: "rest", status: r.status });
+  },
+  "GET /api/imdb/status": async (req, res) => {
+    sendJson(res, 200, imdb.status());
   },
   "GET /api/follows": async (req, res) => {
     const token = getToken();
@@ -255,11 +271,25 @@ const routes = {
     const u = new URL(req.url, "http://x").searchParams;
     const id = u.get("conversationId");
     if (!id) return sendJson(res, 400, { error: "conversationId required" });
+    const limit = Math.min(1000, Math.max(1, Number(u.get("limit")) || 500));
+    if (imdb.available()) {
+      try {
+        const msgs = imdb.messages(id, Math.min(500, limit));
+        if (msgs.length) {
+          let maxId = 0;
+          msgs.forEach((m) => { const n = Number(m.id || 0); if (n > maxId) maxId = n; });
+          return sendJson(res, 200, { messages: msgs, hasMore: false, maxId, source: "db" });
+        }
+      } catch {}
+    }
     const token = getToken();
-    const body = `conversation_id=${encodeURIComponent(id)}&min_id=${encodeURIComponent(u.get("minId") || "0")}`;
+    const body = `conversation_id=${encodeURIComponent(id)}&min_id=${encodeURIComponent(u.get("minId") || "0")}&limit=${limit}`;
     const r = await call("/api/feeds/syncMessage", { _token: token }, body);
     let j = {}; try { j = JSON.parse(r.body); } catch {}
-    const msgs = (Array.isArray(j.data) ? j.data : []).map((m) => {
+    const raw = Array.isArray(j.data) ? j.data : [];
+    let maxId = 0;
+    raw.forEach((m) => { const n = Number(m.message_id || m.id || 0); if (n > maxId) maxId = n; });
+    const msgs = raw.map((m) => {
       let reply = null;
       if (m.extra_data) { try { const e = JSON.parse(m.extra_data); if (e && (e.replied_id || e.replied_text)) reply = { id: e.replied_id, text: e.replied_text, type: e.replied_type }; } catch {} }
       return {
@@ -278,7 +308,7 @@ const routes = {
         at: m.created_at,
       };
     });
-    sendJson(res, 200, { messages: msgs, hasMore: !!j.has_more, status: r.status });
+    sendJson(res, 200, { messages: msgs, hasMore: !!j.has_more, maxId, status: r.status });
   },
   "POST /api/chat/send": async (req, res) => {
     const { conversationId, text, repliedId, repliedText, repliedType } = await readBody(req);
