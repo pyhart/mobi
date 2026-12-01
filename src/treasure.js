@@ -36,6 +36,12 @@ async function receiveRewards() {
   return parseJson(r.body);
 }
 
+async function boxTrigger(conversationId) {
+  const body = conversationId ? `conversation_id=${encodeURIComponent(conversationId)}` : "";
+  const r = await call("/api/treasureBox/trigger", auth(), body);
+  return parseJson(r.body);
+}
+
 async function groupChatList() {
   const r = await call("/api/feeds/getGroupChatList", auth());
   const j = parseJson(r.body);
@@ -166,6 +172,11 @@ async function scanOnce() {
     const groups = await groupChatList();
     for (const g of groups) {
       if (!state.enabled) break;
+      const trig = await boxTrigger(g.id);
+      if (trig && trig.status === "success") {
+        const boxId = deepFindBoxId(trig.data || trig);
+        if (boxId && !handled.has(boxId)) watchBox(boxId, g.id);
+      }
       const msgs = await syncMessages(g.id, minIds[g.id] || 0);
       const { found, maxId } = findBoxesInMessages(msgs);
       if (maxId) minIds[g.id] = Math.max(minIds[g.id] || 0, maxId);

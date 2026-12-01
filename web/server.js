@@ -7,7 +7,8 @@ const { searchNovels, searchUsers, getDetail } = require("../src/search");
 const { trackRead } = require("../src/track");
 const { listComments, postComment, replyComment } = require("../src/comments");
 const { likeContent, followUser, unfollowUser, blockUser, reportContent, userProfile, followersOf, followsOf, topicsOf, dailyCoupon, takeDailyCoupon } = require("../src/social");
-const { getProfile, updateFields } = require("../src/profile");
+const os = require("node:os");
+const { getProfile, updateFields, setAvatar } = require("../src/profile");
 const { getToken, sessionInfo, saveToken, clearToken } = require("../src/session");
 const autograb = require("../src/treasure");
 
@@ -258,20 +259,105 @@ const routes = {
     const body = `conversation_id=${encodeURIComponent(id)}&min_id=${encodeURIComponent(u.get("minId") || "0")}`;
     const r = await call("/api/feeds/syncMessage", { _token: token }, body);
     let j = {}; try { j = JSON.parse(r.body); } catch {}
-    const msgs = (Array.isArray(j.data) ? j.data : []).map((m) => ({
-      id: m.message_id || m.id, text: m.title || "", type: m.type,
-      fromUserId: m.from_user_id, at: m.created_at,
-    }));
-    sendJson(res, 200, { messages: msgs, status: r.status });
+    const msgs = (Array.isArray(j.data) ? j.data : []).map((m) => {
+      let reply = null;
+      if (m.extra_data) { try { const e = JSON.parse(m.extra_data); if (e && (e.replied_id || e.replied_text)) reply = { id: e.replied_id, text: e.replied_text, type: e.replied_type }; } catch {} }
+      return {
+        id: m.message_id || m.id,
+        text: m.title || m.content || "",
+        type: m.type,
+        fromUserId: m.from_user_id || (m.user && m.user.id),
+        fromName: (m.user && m.user.nickname) || null,
+        fromImage: (m.user && m.user.image_url) || null,
+        image: m.image_url || m.original_image_url || null,
+        audio: m.media_url || null,
+        audioDuration: m.media_duration || 0,
+        sticker: m.sticker_url || null,
+        reply,
+        retracted: m.type === 10 || /retract|撤回/i.test(m.subtitle || ""),
+        at: m.created_at,
+      };
+    });
+    sendJson(res, 200, { messages: msgs, hasMore: !!j.has_more, status: r.status });
   },
   "POST /api/chat/send": async (req, res) => {
-    const { conversationId, text } = await readBody(req);
+    const { conversationId, text, repliedId, repliedText, repliedType } = await readBody(req);
     if (!conversationId || !text) return sendJson(res, 400, { error: "conversationId and text required" });
     const token = getToken();
-    const body = `conversation_id=${encodeURIComponent(conversationId)}&type=2&title=${encodeURIComponent(text)}`;
+    let body = `conversation_id=${encodeURIComponent(conversationId)}&type=2&title=${encodeURIComponent(text)}`;
+    if (repliedId) {
+      body += `&replied_id=${encodeURIComponent(repliedId)}`;
+      if (repliedText != null) body += `&replied_text=${encodeURIComponent(repliedText)}`;
+      if (repliedType != null) body += `&replied_type=${encodeURIComponent(repliedType)}`;
+    }
+    const r = await call("/api/feeds/sendMessage", { _token: token }, body);
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "", data: j.data || null });
+  },
+  "POST /api/message/delete": async (req, res) => {
+    const { conversationId, messageId } = await readBody(req);
+    if (!conversationId || !messageId) return sendJson(res, 400, { error: "conversationId and messageId required" });
+    const token = getToken();
+    const body = `conversation_id=${encodeURIComponent(conversationId)}&message_id=${encodeURIComponent(messageId)}`;
+    const r = await call("/api/feeds/retractMessage", { _token: token }, body);
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "" });
+  },
+  "POST /api/chat/sendImage": async (req, res) => {
+    const { conversationId, imageUrl, width, height } = await readBody(req);
+    if (!conversationId || !imageUrl) return sendJson(res, 400, { error: "conversationId and imageUrl required" });
+    const token = getToken();
+    let body = `conversation_id=${encodeURIComponent(conversationId)}&type=3&image_url=${encodeURIComponent(imageUrl)}`;
+    if (width) body += `&image_width=${encodeURIComponent(width)}`;
+    if (height) body += `&image_height=${encodeURIComponent(height)}`;
     const r = await call("/api/feeds/sendMessage", { _token: token }, body);
     let j = {}; try { j = JSON.parse(r.body); } catch {}
     sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "" });
+  },
+  "POST /api/chat/sendSticker": async (req, res) => {
+    const { conversationId, stickerUrl } = await readBody(req);
+    if (!conversationId || !stickerUrl) return sendJson(res, 400, { error: "conversationId and stickerUrl required" });
+    const token = getToken();
+    const body = `conversation_id=${encodeURIComponent(conversationId)}&type=4&sticker_url=${encodeURIComponent(stickerUrl)}`;
+    const r = await call("/api/feeds/sendMessage", { _token: token }, body);
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "" });
+  },
+  "POST /api/upload/image": async (req, res) => {
+    const { dataUrl } = await readBody(req);
+    if (!dataUrl) return sendJson(res, 400, { error: "dataUrl required" });
+    try {
+      const b64 = String(dataUrl).replace(/^data:[^;]+;base64,/, "");
+      const buf = Buffer.from(b64, "base64");
+      const tmp = path.join(os.tmpdir(), "mobi-up-" + Date.now() + ".img");
+      fs.writeFileSync(tmp, buf);
+      const up = await require("../src/profile").uploadImage(tmp);
+      try { fs.unlinkSync(tmp); } catch {}
+      sendJson(res, 200, { ok: !!up.url, url: up.url, status: up.status });
+    } catch (e) { sendJson(res, 200, { ok: false, error: e.message }); }
+  },
+  "POST /api/me/avatar": async (req, res) => {
+    const { dataUrl } = await readBody(req);
+    if (!dataUrl) return sendJson(res, 400, { error: "dataUrl required" });
+    try {
+      const b64 = String(dataUrl).replace(/^data:[^;]+;base64,/, "");
+      const buf = Buffer.from(b64, "base64");
+      const tmp = path.join(os.tmpdir(), "mobi-pfp-" + Date.now() + ".img");
+      fs.writeFileSync(tmp, buf);
+      const r = await setAvatar(tmp);
+      try { fs.unlinkSync(tmp); } catch {}
+      let j = {}; try { j = JSON.parse(r.body); } catch {}
+      sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || r.body && String(r.body).slice(0, 160) });
+    } catch (e) { sendJson(res, 200, { ok: false, error: e.message }); }
+  },
+  "POST /api/treasure/send": async (req, res) => {
+    const { conversationId, id } = await readBody(req);
+    if (!conversationId) return sendJson(res, 400, { error: "conversationId required" });
+    const token = getToken();
+    const body = `conversation_id=${encodeURIComponent(conversationId)}&id=${encodeURIComponent(id || "")}`;
+    const r = await call("/api/treasureBox/send", { _token: token }, body);
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "", data: j.data || null });
   },
   "GET /api/group/members": async (req, res) => {
     const u = new URL(req.url, "http://x").searchParams;
