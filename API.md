@@ -187,8 +187,10 @@ The Android app (`android/`) ports the signing and the calls above. Two network 
 | `comments` / `postComment` | `/api/comments/index`, `/api/comments/create` |
 | `groupChatList` | `/api/feeds/getGroupChatList` |
 | `syncMessages` | `/api/feeds/syncMessage` |
-| `sendText` / `sendImage` / `sendVoice` | `/api/feeds/sendMessage` (type 2 / 3 / 5) |
-| `uploadImage` | `/api/common/uploadImage` (also used for voice clips) |
+| `sendText` / `sendImage` / `sendVoice` / `sendSticker` | `/api/feeds/sendMessage` (type 2 / 3 / 5 / 4) |
+| `uploadImage` | `/api/common/uploadImage` (also used for voice clips, stickers and avatars) |
+| `likeAll` | walks `/api/fictions/content` chapter links, calling `/api/content/like` on each |
+| `dailyCoupon` / `takeDailyCoupon` | `/api/activityDailyCoupon/index`, `/api/activityDailyCoupon/takeCoupons` |
 | `markRead` / `deleteMessage` | `/api/feeds/markRead`, `/api/feeds/retractMessage` |
 | `searchUsers` | `/api/v2/mangatoon-api/search/authors` |
 | `groupRank` / `joinGroup` | `/api/groupChat/groupChatRank`, `/api/feeds/join` |

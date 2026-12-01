@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
@@ -204,6 +205,16 @@ fun ChatThreadScreen(onBack: () -> Unit, onOpenMembers: () -> Unit = {}, onOpenI
         }, "Image send failed")
     }
 
+    val stickerPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null || convId.isNullOrEmpty()) return@rememberLauncherForActivityResult
+        toast("Sending sticker...")
+        refreshAfter({
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@refreshAfter false
+            val url = MtApi.uploadImage(token, bytes, "sticker.png") ?: return@refreshAfter false
+            MtApi.sendSticker(token, convId, url)
+        }, "Sticker send failed")
+    }
+
     // --- voice note (hold to record, slide up to lock, slide left to cancel) ---
     val recorder = remember { VoiceRecorder(ctx) }
     var recording by remember { mutableStateOf(false) }
@@ -255,6 +266,7 @@ fun ChatThreadScreen(onBack: () -> Unit, onOpenMembers: () -> Unit = {}, onOpenI
             onChange = { draft = it },
             onSendText = { sendText() },
             onAttachImage = { imagePicker.launch("image/*") },
+            onAttachSticker = { stickerPicker.launch("image/*") },
             onGift = { showBoxDialog = true },
             recording = recording,
             locked = locked,
@@ -516,6 +528,7 @@ private fun InputBar(
     onChange: (String) -> Unit,
     onSendText: () -> Unit,
     onAttachImage: () -> Unit,
+    onAttachSticker: () -> Unit,
     onGift: () -> Unit,
     recording: Boolean,
     locked: Boolean,
@@ -538,6 +551,13 @@ private fun InputBar(
                     contentDescription = "Send image",
                     tint = InkSecondary,
                     modifier = Modifier.size(26.dp).clickable { onAttachImage() }
+                )
+                Spacer(Modifier.width(10.dp))
+                Icon(
+                    Icons.Filled.EmojiEmotions,
+                    contentDescription = "Send sticker",
+                    tint = InkSecondary,
+                    modifier = Modifier.size(26.dp).clickable { onAttachSticker() }
                 )
                 Spacer(Modifier.width(10.dp))
                 Icon(

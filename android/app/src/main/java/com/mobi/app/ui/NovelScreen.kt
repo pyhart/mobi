@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MenuBook
@@ -134,6 +135,15 @@ fun NovelScreen(onBack: () -> Unit, onRead: () -> Unit, onSpeed: () -> Unit) {
                                 }
                                 toast(if (ok) "Following" else "Could not follow")
                             }
+                        }
+                    }
+                    ActionButton("Like all", Icons.Filled.DoneAll) {
+                        val first = novel.firstEpisodeId ?: ""
+                        if (first.isEmpty()) { toast("No episodes to like"); return@ActionButton }
+                        toast("Liking every chapter...")
+                        scope.launch {
+                            val n = withContext(Dispatchers.IO) { MtApi.likeAll(Session.token(ctx), novel.id, first) }
+                            toast(if (n > 0) "Liked $n chapters" else "Could not like")
                         }
                     }
                     ActionButton("Report", Icons.Filled.Flag) {

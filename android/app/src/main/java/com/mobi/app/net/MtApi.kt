@@ -220,6 +220,11 @@ object MtApi {
         return sendOk(Mt.call("/api/feeds/sendMessage", auth(token), body))
     }
 
+    fun sendSticker(token: String?, conversationId: String, stickerUrl: String): Boolean {
+        val body = "conversation_id=${enc(conversationId)}&type=4&sticker_url=${enc(stickerUrl)}"
+        return sendOk(Mt.call("/api/feeds/sendMessage", auth(token), body))
+    }
+
     /** Buy and send a group gift box. type 1 = coins split, 2 = equal; amount total, count slots. */
     fun sendBox(token: String?, conversationId: String, type: Int, amount: Int, count: Int, desc: String): JSONObject {
         val body = "type=$type&total_amount=$amount&total_count=$count&conversation_id=${enc(conversationId)}&desc=${enc(desc)}"
@@ -261,5 +266,43 @@ object MtApi {
     fun receiveRewards(token: String?): JSONObject {
         val r = Mt.call("/api/treasureBox/receiveRewards", auth(token), "")
         return parse(r.body)
+    }
+
+    // ---- daily coupon ----
+
+    /** Daily coupon status: whether today's coupon is claimable and how many days are checked in. */
+    fun dailyCoupon(token: String?): JSONObject {
+        val r = Mt.call("/api/activityDailyCoupon/index", auth(token))
+        val j = parse(r.body)
+        return j.optJSONObject("data") ?: j
+    }
+
+    /** Claim today's daily coupon. */
+    fun takeDailyCoupon(token: String?): Boolean =
+        sendOk(Mt.call("/api/activityDailyCoupon/takeCoupons", auth(token), ""))
+
+    // ---- bulk like ----
+
+    /**
+     * Like every episode of a title, walking episodes from [firstEpisodeId] using fictionsContent's
+     * next-episode link, up to [max] episodes. Returns the number of successful likes.
+     */
+    fun likeAll(token: String?, contentId: String, firstEpisodeId: String, max: Int = 200): Int {
+        var epId = firstEpisodeId
+        val seen = HashSet<String>()
+        var liked = 0
+        var guard = 0
+        while (epId.isNotEmpty() && seen.add(epId) && guard < max) {
+            guard++
+            val ok = like(token, contentId, epId).optString("status") == "success"
+            if (ok) liked++
+            val content = fictionsContent(token, epId)
+            val data = content.optJSONObject("data")
+            val next = data?.optJSONObject("next")?.opt("id")?.toString()
+                ?: content.optJSONObject("next")?.opt("id")?.toString()
+                ?: ""
+            epId = if (next == "null") "" else next
+        }
+        return liked
     }
 }

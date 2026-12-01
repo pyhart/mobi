@@ -7,12 +7,12 @@ Native Android client. Kotlin and Jetpack Compose. Package `com.mobi.app`.
 - Home: MangaToon style front page with featured banner, continue reading row, and a grid. Cover slots are solid color placeholders, no artwork is bundled.
 - Chats: iOS WhatsApp style conversation list with Messages and Notifications sections, search, and bubble threads.
 - Grabber: foreground service control with Instant and Last slot strategies, stats, and activity log.
-- Profile and Settings: account, library, treasure records, grabber and notification toggles.
+- Profile and Settings: account, library, treasure records, grabber and notification toggles. Tap the avatar to pick a new one, Edit profile to change nickname and bio, and Daily coupon to claim the day's reward.
 
 ## What is wired to the live API
 
 - Request signing is ported from the toolkit in `net/Mt.kt` (MD5 sign, RSA PKCS1 toon_data, Caesar shift). Same salt and public key as `src/sign.js` and `src/mt.js`.
-- `net/MtApi.kt` calls the confirmed endpoints: `loginEmail`, `getGroupChatList`, `syncMessage`, `feeds/sendMessage` (text, reply, image, voice), `common/uploadImage`, `feeds/markRead`, `feeds/retractMessage`, `treasureBox/list`, `treasureBox/detail`, `treasureBox/open`, `treasureBox/exchangeAndSend`, `treasureBox/trigger`, `treasureBox/receiveRewards`, plus the content endpoints for search, reader and comments.
+- `net/MtApi.kt` calls the confirmed endpoints: `loginEmail`, `getGroupChatList`, `syncMessage`, `feeds/sendMessage` (text, reply, image, voice, sticker), `common/uploadImage`, `feeds/markRead`, `feeds/retractMessage`, `treasureBox/list`, `treasureBox/detail`, `treasureBox/open`, `treasureBox/exchangeAndSend`, `treasureBox/trigger`, `treasureBox/receiveRewards`, `users/update` (edit profile and avatar), `activityDailyCoupon/index` and `takeCoupons` (daily coupon), plus the content endpoints for search, reader, comments and bulk like. The full list and fields are in `../API.md`.
 - `grab/GrabberService.kt` is a foreground service that watches MangaToon's on-device database for new gift boxes and claims them with the Instant or Last slot logic, mirroring `src/treasure.js`. See "How the grabber finds live boxes" below.
 - The Grabber screen reads live runtime from `grab/GrabberStatus.kt`: real running state, grabbed count, group count, and activity log. The sign-in screen stores the token the service and the API both use.
 - Chats fetch over REST by default and never touch root at startup. The conversation list comes from `getGroupChatList` (groups and private chats, split by `type`) and threads from the REST sync. Only once the grabber is turned on (the one feature that needs root) does `Session.grabberEnabled` flip on, and then chats upgrade to the on-device `toon_im_db` through `data/RootDb.kt`, reading the real `im_conversation`, `im_message`, and `im_user` tables for every conversation kind including system notices. So the superuser prompt appears when the user opts into the grabber, not when they open the app.
@@ -20,7 +20,8 @@ Native Android client. Kotlin and Jetpack Compose. Package `com.mobi.app`.
 ## What is placeholder
 
 - Home cards use sample rows in `data/Sample.kt`. The home feed endpoint is not confirmed yet, so Home stays sample rather than guess it. Chats are live over REST (groups and private chats); notifications and live message threads fill in once the grabber is enabled and the device database is read.
-- In a thread you can send text, reply by swiping a bubble, send a photo from the gallery, record a voice note (hold the mic, slide up to lock, slide left to cancel), send a gift box, claim an incoming box, and long-press your own text message to delete it. Image and voice bubbles render inline; voice notes play in place.
+- In a thread you can send text, reply by swiping a bubble, send a photo from the gallery, send a sticker, record a voice note (hold the mic, slide up to lock, slide left to cancel), send a gift box, claim an incoming box, and long-press your own text message to delete it. Image and voice bubbles render inline; voice notes play in place.
+- A novel page has Like all, which likes every chapter by walking the reader's chapter links and liking each one.
 - The chat list polls every ten seconds, so a conversation with a new message rises to the top and its unread badge stays until you open the thread (opening marks it read). The Explore button on the Chats screen opens Discover: search people, browse the ranked list of all groups and join them. Tapping a person, a group member, or opening a group's member list opens a user profile with their bio, followers and following, and follow, unfollow or block actions.
 - Endpoint-to-function mapping for the whole client, and every call's fields, are documented in the repo-root `API.md`.
 
