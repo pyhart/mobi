@@ -52,12 +52,27 @@ Chat lives under `/api/feeds/`. It's a sync model: you pull with a cursor, and t
 | My joined groups | GET | `/api/feeds/getGroupChatList` | `_token` (confirmed, returns sections with `conversation_id`, `name`, `image_url`) |
 | Pull messages | POST | `/api/feeds/syncMessage` | `conversation_id`, `min_id` for one chat (confirmed) |
 | List conversations | POST | `/api/feeds/syncConversation` | needs a cursor/param I have not pinned down; a bare call answers `Permission denied` |
-| Send a message | POST | `/api/feeds/sendMessage` | `conversation_id`, `type`, `title` (confirmed) |
+| Send a message | POST | `/api/feeds/sendMessage` | `conversation_id`, `type`, plus the per-type field below (confirmed for text) |
+| Delete / retract a message | POST | `/api/feeds/retractMessage` | `conversation_id`, `message_id` |
 | Conversation info | GET | `/api/feeds/getConversationInfo` | `conversation_id` |
-| Member list | GET | `/api/feeds/getParticipants` | `conversation_id` |
-| Mark as read | POST | `/api/feeds/markRead` | `conversation_id` |
+| Member list | GET | `/api/feeds/getParticipants` | `conversation_id`, `page` |
+| Search members | GET | `/api/feeds/searchParticipants` | `conversation_id`, `word`, `page`, `limit` |
+| Mark as read | POST | `/api/feeds/markRead` | `conversation_id`, `message_id` (0 = all) |
 | Join a group | POST | `/api/feeds/join` | `conversation_id`, `remarks` (confirmed) |
 | Group ranking (all groups) | GET | `/api/groupChat/groupChatRank` | none, returns the ranked list |
+
+Message `type` and the field the body carries alongside `conversation_id`:
+
+| type | kind | body field(s) |
+|---|---|---|
+| 1 | system line (join notice etc.) | read-only |
+| 2 | text | `title` = the text |
+| 3 | image | `image_url` (+ optional `image_width`, `image_height`) |
+| 4 | sticker | `sticker_url` |
+| 5 | voice | `media_url`, `media_duration` (seconds) |
+| 7 | treasure box | `extra_data` JSON holds `treasure_box_id` (int or quoted string) |
+
+A reply quotes the target with `replied_id`, `replied_text`, `replied_type` added to a type 2 send. Images and voice are uploaded first (see Profile/uploadImage: the same `common/uploadImage` endpoint accepts the audio clip and returns a hosted url used as `media_url`), then referenced by url in the send.
 
 `getGroupChatList` is the authoritative "groups I'm in" list and `groupChatRank` is "all groups ranked", so the two together give you joined vs available. Pulling one chat's history is `syncMessage` with `conversation_id` and `min_id=0`, confirmed live: it returns each message with `from_user_id`, `title` (the text) and `type` (type 1 is a system line like the join notice). A one-to-one DM needs a conversation id I could not derive from read-only calls; that is the one chat piece still to capture.
 
@@ -106,14 +121,45 @@ The `data` blob is built with the same `toon_data` function, keyed on `s`. In ot
 
 `track.js` builds the encrypted body and `read.js --count` fires `track/read` after each page. The takeaway for a writeup: the server trusts the client here. You name an episode and it counts, no proof you read anything.
 
+## Search and discovery
+
+| What | Method | Endpoint | Fields |
+|---|---|---|---|
+| Search novels | GET | `/api/v2/mangatoon-api/search/list` | `word`, `type` (0 = all), `page`; `data` is an array of novel rows |
+| Search users / creators | GET | `/api/v2/mangatoon-api/search/authors` | `word`, `page`; `data` rows carry `user_id`/`id`, `nickname`, `image_url`, `description` |
+| Novel detail | GET | `/api/content/detail` | `content_id` (alias `id`) |
+| User's followed topics | GET | `/api/topic/getUserFollows` | `user_id` |
+
+A novel search row carries `id`, `title`, `image_url`/`big_image_url`, `open_episodes_count`, `watch_count`, `is_end`, `author{ id, name }`, and `first_episode` (object or id) used as the reader's starting `episode_id`.
+
+## Treasure boxes (runnable)
+
+| What | Method | Endpoint | Fields |
+|---|---|---|---|
+| Box list | GET | `/api/treasureBox/list` | `_token` |
+| Box detail | GET | `/api/treasureBox/detail` | `id`, `page`; `data` has `total_count`, `opened_count` |
+| Send a box (group) | POST | `/api/treasureBox/exchangeAndSend` | `type` (1 points, 2 coins), `total_amount`, `total_count`, `conversation_id`, `desc` |
+| Open / claim a box | POST | `/api/treasureBox/open` | `id`, `conversation_id` |
+| Trigger a drop | POST | `/api/treasureBox/trigger` | `conversation_id` (optional) |
+| Receive rewards | POST | `/api/treasureBox/receiveRewards` | `_token` |
+
+Send constraints are server-enforced: at least 3 members (`total_count` >= 3) and `total_amount` >= `total_count`; rejected sends deduct nothing. Claiming works with just the account token, no root. The live-box discovery problem (why claiming needs the on-device DB) is covered in `android/README.md`.
+
+## Daily coupon, report and block (runnable)
+
+| What | Method | Endpoint | Fields |
+|---|---|---|---|
+| Daily coupon status | GET | `/api/activityDailyCoupon/index` | `_token` (`received`, `count`) |
+| Take daily coupon | POST | `/api/activityDailyCoupon/takeCoupons` | `_token` |
+| Report a title | POST | `/api/content/reportContentTitle` | `content_id`, `reason` |
+| Block a user | POST | `/api/relationship/block` | `user_id` |
+
 ## Gifting (notes only)
 
 | What | Method | Endpoint | Fields |
 |---|---|---|---|
 | Gift list | GET | `/api/v2/mangatoon-api/reward/giftList` | none |
 | Send a gift | POST | `/api/v2/mangatoon-api/reward/send` | `content_id`, `count` |
-| Send a treasure box (group) | POST | `/api/treasureBox/exchangeAndSend` | `type`, `total_amount`, `total_count`, `conversation_id`, `desc` |
-| Open a box | POST | `/api/treasureBox/open` | `id`, `conversation_id` |
 
 What I found here: `reward/send` only sends `content_id` and `count`. It never sends a coin amount. So the server takes the coins off your account by itself, the app can't make gifts appear out of nothing. This is the same as the points system. Whether `count` is capped by how many coins you actually have is decided on their server, so there's no way to tell from the code alone.
 
@@ -122,6 +168,36 @@ Treasure box send (`exchangeAndSend`): `type` is 1 for a points box or 2 for a c
 ## Real time (notes only)
 
 Live chat and gift events come over a websocket at `wss://ws-edge00X.itoon.org`. The socket url is signed the same way the normal calls are. If the socket isn't up, the app falls back to polling `/api/feeds/syncMessage`.
+
+## Android client mapping
+
+The Android app (`android/`) ports the signing and the calls above. Two network layers in `net/`:
+
+- `Mt.kt` does the transport. `call(path, extra, body?, contentType?)` signs the common device params into `toon_data` in the URL and sends the action fields as a plain form body. `callBytes(path, extra, body, contentType)` is the same but sends a raw byte body, used for the multipart `common/uploadImage`. `callEncrypted(path, inner, token)` is the `X-Encryption: on` path for `track/read`, building `s=<ts>&data=toon_data(json, ts)`.
+- `MtApi.kt` is the typed surface. Each function maps to one endpoint:
+
+| MtApi function | Endpoint |
+|---|---|
+| `login` | `/api/users/loginEmail` |
+| `profile` | `/api/users/profile` |
+| `searchNovels` | `/api/v2/mangatoon-api/search/list` |
+| `fictionsContent` | `/api/fictions/content` |
+| `trackRead` | `/api/track/read` (encrypted) |
+| `like` / `follow` / `report` | `/api/content/like`, `/api/relationship/follow`, `/api/content/reportContentTitle` |
+| `comments` / `postComment` | `/api/comments/index`, `/api/comments/create` |
+| `groupChatList` | `/api/feeds/getGroupChatList` |
+| `syncMessages` | `/api/feeds/syncMessage` |
+| `sendText` / `sendImage` / `sendVoice` | `/api/feeds/sendMessage` (type 2 / 3 / 5) |
+| `uploadImage` | `/api/common/uploadImage` (also used for voice clips) |
+| `markRead` / `deleteMessage` | `/api/feeds/markRead`, `/api/feeds/retractMessage` |
+| `searchUsers` | `/api/v2/mangatoon-api/search/authors` |
+| `groupRank` / `joinGroup` | `/api/groupChat/groupChatRank`, `/api/feeds/join` |
+| `participants` | `/api/feeds/getParticipants` or `/api/feeds/searchParticipants` |
+| `userInfo` / `followersOf` / `followsOf` | `/api/users/info`, `/api/relationship/followers`, `/api/relationship/follows` |
+| `unfollow` / `block` / `updateProfile` | `/api/relationship/unFollow`, `/api/relationship/block`, `/api/users/update` |
+| `sendBox` / `boxOpen` / `boxDetail` / `boxList` / `boxTrigger` / `receiveRewards` | the `treasureBox/*` set above |
+
+Root is only used by the grabber and, when it is enabled, to read live chat threads from `toon_im_db`. All reads go through one persistent `su` shell (`data/RootShell.kt`) so the superuser prompt shows once per session, not per read. Details in `android/README.md`.
 
 ## Using this
 

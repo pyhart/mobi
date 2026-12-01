@@ -19,16 +19,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,7 +86,7 @@ private fun restGroups(ctx: Context): List<ChatSummary>? {
         val token = Session.token(ctx) ?: return null
         val j = MtApi.groupChatList(token)
         val data = j.optJSONArray("data") ?: return null
-        val out = ArrayList<ChatSummary>()
+        val out = ArrayList<Pair<Long, ChatSummary>>()
         for (i in 0 until data.length()) {
             val sec = data.optJSONObject(i) ?: continue
             val list = sec.optJSONArray("list") ?: continue
@@ -97,24 +101,36 @@ private fun restGroups(ctx: Context): List<ChatSummary>? {
                 val unread = g.optInt("unread_count", g.optInt("unread", 0))
                 val ts = lm?.optLong("created_at", 0L)?.takeIf { it > 0 }
                     ?: g.optLong("updated_at", g.optLong("last_message_at", 0L))
-                out.add(ChatSummary(id, g.optString("name", ""), last, relTime(ts), unread, type == 6, if (type == 6) "group" else "dm"))
+                out.add(ts to ChatSummary(id, g.optString("name", ""), last, relTime(ts), unread, type == 6, if (type == 6) "group" else "dm"))
             }
         }
-        out
+        // Newest conversation first, so a chat with a fresh message rises to the top.
+        out.sortByDescending { it.first }
+        out.map { it.second }
     } catch (e: Exception) {
         null
     }
 }
 
 @Composable
-fun ChatsScreen(onOpenChat: () -> Unit) {
+fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
     val ctx = LocalContext.current
     var tab by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
 
+    // Poll every 10s so a chat with a new message rises to the top and unread counts update
+    // until the user opens the thread (opening marks it read, which the next poll reflects).
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(10000)
+            tick++
+        }
+    }
+
     // REST by default (no root prompt). Only once the grabber is enabled do we read the
     // on-device DB, which gives every conversation kind including private chats and notices.
-    val convs by produceState<List<ChatSummary>?>(initialValue = null) {
+    val convs by produceState<List<ChatSummary>?>(initialValue = null, tick) {
         value = withContext(Dispatchers.IO) {
             if (Session.grabberEnabled(ctx)) RootDb.conversations(ctx) ?: restGroups(ctx)
             else restGroups(ctx)
@@ -129,13 +145,19 @@ fun ChatsScreen(onOpenChat: () -> Unit) {
         query.isBlank() || c.name.contains(query, true) || c.lastText.contains(query, true)
 
     Column(modifier = Modifier.fillMaxSize().background(Color.White)) {
-        Text(
-            text = "Chats",
-            fontSize = 30.sp,
-            fontWeight = FontWeight.Bold,
-            color = InkPrimary,
-            modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
+        ) {
+            Text(text = "Chats", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = InkPrimary)
+            Spacer(Modifier.weight(1f))
+            Icon(
+                Icons.Filled.Explore,
+                contentDescription = "Discover people and groups",
+                tint = WaDeep,
+                modifier = Modifier.size(26.dp).clickable { onDiscover() }
+            )
+        }
         SearchField(query = query, onChange = { query = it })
         Spacer(Modifier.height(10.dp))
         Segmented(selected = tab, onSelect = { tab = it })

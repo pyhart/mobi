@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
@@ -143,16 +145,18 @@ private fun loadThread(ctx: Context, id: String): List<ChatMessage>? =
     else restMessages(ctx, id)
 
 @Composable
-fun ChatThreadScreen(onBack: () -> Unit) {
+fun ChatThreadScreen(onBack: () -> Unit, onOpenMembers: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val sel = ChatNav.selected
     val convId = sel?.conversationId
     val name = (sel?.name ?: "").ifEmpty { "Chat" }
+    val isGroup = sel?.kind == "group" || sel?.isGroup == true
     var draft by remember { mutableStateOf("") }
     var replyTo by remember { mutableStateOf<ChatMessage?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var showBoxDialog by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<ChatMessage?>(null) }
     val listState = rememberLazyListState()
     fun toast(t: String) = Toast.makeText(ctx, t, Toast.LENGTH_SHORT).show()
     val token = Session.token(ctx)
@@ -225,7 +229,7 @@ fun ChatThreadScreen(onBack: () -> Unit) {
     fun cancelRec() { recorder.cancel(); recording = false; locked = false }
 
     Column(modifier = Modifier.fillMaxSize().background(ChatWallpaper)) {
-        ThreadTopBar(name = name, onBack = onBack)
+        ThreadTopBar(name = name, isGroup = isGroup, onBack = onBack, onMembers = onOpenMembers)
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -237,7 +241,8 @@ fun ChatThreadScreen(onBack: () -> Unit) {
                         m = m,
                         onClaim = { boxId ->
                             if (convId != null) refreshAfter({ MtApi.boxOpen(token, boxId, convId).optString("status") == "success" }, "Could not claim")
-                        }
+                        },
+                        onLongPress = { if (m.fromMe) pendingDelete = m }
                     )
                 }
             }
@@ -268,6 +273,24 @@ fun ChatThreadScreen(onBack: () -> Unit) {
                 showBoxDialog = false
                 refreshAfter({ MtApi.sendBox(token, convId, type, amount, count, desc).optString("status") == "success" }, "Could not send box")
             }
+        )
+    }
+
+    val del = pendingDelete
+    if (del != null && convId != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            confirmButton = {
+                Text("Delete", color = Color(0xFFD9534F), fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable {
+                    pendingDelete = null
+                    refreshAfter({ MtApi.deleteMessage(token, convId, del.id) }, "Could not delete")
+                }.padding(8.dp))
+            },
+            dismissButton = {
+                Text("Cancel", color = InkSecondary, modifier = Modifier.clickable { pendingDelete = null }.padding(8.dp))
+            },
+            title = { Text("Delete message", fontWeight = FontWeight.Bold) },
+            text = { Text("Remove this message for everyone?") }
         )
     }
 }
@@ -339,7 +362,7 @@ private fun preview(m: ChatMessage): String = when {
 }
 
 @Composable
-private fun ThreadTopBar(name: String, onBack: () -> Unit) {
+private fun ThreadTopBar(name: String, isGroup: Boolean, onBack: () -> Unit, onMembers: () -> Unit) {
     Surface(color = Color.White, shadowElevation = 1.dp) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -354,18 +377,33 @@ private fun ThreadTopBar(name: String, onBack: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Avatar(name = name, size = 38.dp)
             Spacer(Modifier.width(10.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = InkPrimary)
-                Text("online", fontSize = 12.sp, color = InkSecondary)
+                Text(if (isGroup) "tap members to view" else "online", fontSize = 12.sp, color = InkSecondary)
+            }
+            if (isGroup) {
+                Icon(
+                    Icons.Filled.Group,
+                    contentDescription = "Members",
+                    tint = WaDeep,
+                    modifier = Modifier.size(24.dp).clickable { onMembers() }
+                )
+                Spacer(Modifier.width(8.dp))
             }
         }
     }
 }
 
 @Composable
-private fun Bubble(m: ChatMessage, onClaim: (String) -> Unit) {
+private fun Bubble(m: ChatMessage, onClaim: (String) -> Unit, onLongPress: () -> Unit) {
     val align = if (m.fromMe) Alignment.End else Alignment.Start
     val color = if (m.fromMe) BubbleOut else BubbleIn
+    // Only plain text bubbles get long-press-to-delete; media bubbles keep their own taps
+    // (claim, play, open) free of a competing gesture detector.
+    val plain = m.boxId == null && m.imageUrl.isNullOrEmpty() && m.audioUrl.isNullOrEmpty()
+    val pressMod = if (plain && m.fromMe) {
+        Modifier.pointerInput(m.id) { detectTapGestures(onLongPress = { onLongPress() }) }
+    } else Modifier
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp),
         horizontalAlignment = align
@@ -374,7 +412,7 @@ private fun Bubble(m: ChatMessage, onClaim: (String) -> Unit) {
             color = color,
             shape = RoundedCornerShape(14.dp),
             shadowElevation = 1.dp,
-            modifier = Modifier.widthIn(max = 300.dp)
+            modifier = Modifier.widthIn(max = 300.dp).then(pressMod)
         ) {
             Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                 if (m.boxId != null) {

@@ -33,7 +33,9 @@ import androidx.navigation.compose.rememberNavController
 import com.mobi.app.data.Session
 import com.mobi.app.ui.ChatThreadScreen
 import com.mobi.app.ui.ChatsScreen
+import com.mobi.app.ui.DiscoverScreen
 import com.mobi.app.ui.GrabberScreen
+import com.mobi.app.ui.GroupMembersScreen
 import com.mobi.app.ui.HomeScreen
 import com.mobi.app.ui.LoginScreen
 import com.mobi.app.ui.NovelScreen
@@ -42,6 +44,7 @@ import com.mobi.app.ui.ReaderScreen
 import com.mobi.app.ui.SearchScreen
 import com.mobi.app.ui.SettingsScreen
 import com.mobi.app.ui.SpeedReadScreen
+import com.mobi.app.ui.UserProfileScreen
 import com.mobi.app.ui.theme.InkSecondary
 import com.mobi.app.ui.theme.MobiTheme
 import com.mobi.app.ui.theme.WaDeep
@@ -115,7 +118,19 @@ fun AppRoot() {
             modifier = Modifier.padding(inner)
         ) {
             composable("home") { HomeScreen(onSearch = { nav.navigate("search") }) }
-            composable("chats") { ChatsScreen(onOpenChat = { nav.navigate("chat") }) }
+            composable("chats") {
+                ChatsScreen(
+                    onOpenChat = { nav.navigate("chat") },
+                    onDiscover = { nav.navigate("discover") }
+                )
+            }
+            composable("discover") {
+                DiscoverScreen(onBack = { nav.popBackStack() }, onOpenUser = { nav.navigate("userProfile") })
+            }
+            composable("userProfile") { UserProfileScreen(onBack = { nav.popBackStack() }) }
+            composable("members") {
+                GroupMembersScreen(onBack = { nav.popBackStack() }, onOpenUser = { nav.navigate("userProfile") })
+            }
             composable("search") {
                 SearchScreen(onBack = { nav.popBackStack() }, onOpenNovel = { nav.navigate("novel") })
             }
@@ -140,7 +155,10 @@ fun AppRoot() {
                 )
             }
             composable("chat") {
-                ChatThreadScreen(onBack = { nav.popBackStack() })
+                ChatThreadScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenMembers = { nav.navigate("members") }
+                )
             }
         }
     }

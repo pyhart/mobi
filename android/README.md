@@ -20,7 +20,9 @@ Native Android client. Kotlin and Jetpack Compose. Package `com.mobi.app`.
 ## What is placeholder
 
 - Home cards use sample rows in `data/Sample.kt`. The home feed endpoint is not confirmed yet, so Home stays sample rather than guess it. Chats are live over REST (groups and private chats); notifications and live message threads fill in once the grabber is enabled and the device database is read.
-- In a thread you can send text, reply by swiping a bubble, send a photo from the gallery, record a voice note (hold the mic, slide up to lock, slide left to cancel), send a gift box, and claim an incoming box. Image and voice bubbles render inline; voice notes play in place.
+- In a thread you can send text, reply by swiping a bubble, send a photo from the gallery, record a voice note (hold the mic, slide up to lock, slide left to cancel), send a gift box, claim an incoming box, and long-press your own text message to delete it. Image and voice bubbles render inline; voice notes play in place.
+- The chat list polls every ten seconds, so a conversation with a new message rises to the top and its unread badge stays until you open the thread (opening marks it read). The Explore button on the Chats screen opens Discover: search people, browse the ranked list of all groups and join them. Tapping a person, a group member, or opening a group's member list opens a user profile with their bio, followers and following, and follow, unfollow or block actions.
+- Endpoint-to-function mapping for the whole client, and every call's fields, are documented in the repo-root `API.md`.
 
 ## How the grabber finds live boxes
 

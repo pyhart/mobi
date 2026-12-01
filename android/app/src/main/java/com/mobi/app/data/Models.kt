@@ -68,6 +68,46 @@ object NovelNav {
     @Volatile var selected: Novel? = null
 }
 
+data class UserCard(
+    val id: String,
+    val name: String,
+    val image: String?,
+    val subtitle: String = ""
+)
+
+data class GroupRank(
+    val rank: Int,
+    val id: String,
+    val name: String,
+    val image: String?,
+    val members: Int,
+    val full: Boolean,
+    val joined: Boolean
+)
+
+data class Member(
+    val id: String,
+    val name: String,
+    val image: String?,
+    val role: Int
+)
+
+data class UserProfileData(
+    val id: String,
+    val name: String,
+    val image: String?,
+    val bio: String,
+    val following: Boolean,
+    val followers: List<UserCard>,
+    val follows: List<UserCard>
+)
+
+/** Selected user id/name passed to the user profile screen. */
+object UserNav {
+    @Volatile var id: String = ""
+    @Volatile var name: String = ""
+}
+
 data class GrabLogEntry(
     val at: String,
     val result: String,

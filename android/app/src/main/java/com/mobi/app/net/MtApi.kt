@@ -103,6 +103,61 @@ object MtApi {
         return parse(r.body)
     }
 
+    // ---- discovery: users, groups, members, profiles, relationships ----
+
+    /** Search creators/users by name. Returns the raw data array (user_id/id, nickname, image_url). */
+    fun searchUsers(token: String?, word: String, page: Int = 0): JSONArray {
+        val r = Mt.call("/api/v2/mangatoon-api/search/authors", auth(token) + mapOf("word" to word, "page" to page.toString()))
+        return parse(r.body).optJSONArray("data") ?: JSONArray()
+    }
+
+    /** The ranked list of all public group chats. Each row: index, group_id, name, chat_user_count, is_full, is_joined. */
+    fun groupRank(token: String?): JSONArray {
+        val r = Mt.call("/api/groupChat/groupChatRank", auth(token))
+        return parse(r.body).optJSONArray("data") ?: JSONArray()
+    }
+
+    fun joinGroup(token: String?, conversationId: String): Boolean {
+        val body = "conversation_id=${enc(conversationId)}&remarks="
+        return sendOk(Mt.call("/api/feeds/join", auth(token), body))
+    }
+
+    /** Members of a group conversation; pass a non-empty word to search within it. */
+    fun participants(token: String?, conversationId: String, page: Int = 0, word: String = ""): JSONArray {
+        val base = auth(token) + mapOf("conversation_id" to conversationId, "page" to page.toString())
+        val path = if (word.isNotEmpty()) "/api/feeds/searchParticipants" else "/api/feeds/getParticipants"
+        val extra = if (word.isNotEmpty()) base + mapOf("word" to word, "limit" to "100") else base
+        return parse(Mt.call(path, extra).body).optJSONArray("data") ?: JSONArray()
+    }
+
+    fun userInfo(token: String?, userId: String): JSONObject {
+        val r = Mt.call("/api/users/info", auth(token) + mapOf("user_id" to userId))
+        val j = parse(r.body)
+        return j.optJSONObject("data") ?: j
+    }
+
+    fun followersOf(token: String?, userId: String): JSONArray {
+        val r = Mt.call("/api/relationship/followers", auth(token) + mapOf("user_id" to userId))
+        return parse(r.body).optJSONArray("data") ?: JSONArray()
+    }
+
+    fun followsOf(token: String?, userId: String): JSONArray {
+        val r = Mt.call("/api/relationship/follows", auth(token) + mapOf("user_id" to userId))
+        return parse(r.body).optJSONArray("data") ?: JSONArray()
+    }
+
+    fun unfollow(token: String?, userId: String): Boolean =
+        sendOk(Mt.call("/api/relationship/unFollow", auth(token), "user_id=${enc(userId)}&source=mobi"))
+
+    fun block(token: String?, userId: String): Boolean =
+        sendOk(Mt.call("/api/relationship/block", auth(token), "user_id=${enc(userId)}"))
+
+    /** Update own profile fields (nickname, biography, gender, image_url). */
+    fun updateProfile(token: String?, fields: Map<String, String>): Boolean {
+        val body = fields.entries.joinToString("&") { "${it.key}=${enc(it.value)}" }
+        return sendOk(Mt.call("/api/users/update", auth(token), body))
+    }
+
     fun syncMessages(token: String?, conversationId: String, minId: Long): JSONArray {
         val body = "conversation_id=${enc(conversationId)}&min_id=$minId"
         val r = Mt.call("/api/feeds/syncMessage", auth(token), body)

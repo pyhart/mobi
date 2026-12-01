@@ -54,3 +54,18 @@ fun Avatar(name: String, size: Dp = 50.dp) {
         )
     }
 }
+
+/** Avatar that shows the user's photo when there is one, falling back to tinted initials. */
+@Composable
+fun AvatarImg(name: String, image: String?, size: Dp = 50.dp) {
+    if (image.isNullOrEmpty()) {
+        Avatar(name = name, size = size)
+    } else {
+        coil.compose.AsyncImage(
+            model = image,
+            contentDescription = name,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.size(size).clip(CircleShape).background(tintFor(name))
+        )
+    }
+}
