@@ -3,14 +3,14 @@ package com.mobi.app.data
 object Sample {
 
     val chats = listOf(
-        ChatSummary("g1", "Dark Forums", "A treasure box appeared", "15:32", 3, true),
-        ChatSummary("g2", "Novel Readers", "See you next chapter", "14:20", 1, true),
-        ChatSummary("u1", "Suzanne", "Sounds great", "13:17", 0, false),
-        ChatSummary("u2", "Rogelio", "Thanks for the help", "12:48", 2, false),
-        ChatSummary("g3", "Weekend Plans", "Gift dropped in chat", "11:53", 5, true),
-        ChatSummary("u3", "Kevin M", "Hello from Kevin", "11:28", 0, false),
-        ChatSummary("g4", "Comic Fans", "New episode is live", "10:12", 0, true),
-        ChatSummary("u4", "Kareen", "See you soon", "09:45", 1, false)
+        ChatSummary("g1", "Dark Forums", "A treasure box appeared", "15:32", 3, true, "group"),
+        ChatSummary("g2", "Novel Readers", "See you next chapter", "14:20", 1, true, "group"),
+        ChatSummary("u1", "Suzanne", "Sounds great", "13:17", 0, false, "dm"),
+        ChatSummary("u2", "Rogelio", "Thanks for the help", "12:48", 2, false, "dm"),
+        ChatSummary("g3", "Weekend Plans", "Gift dropped in chat", "11:53", 5, true, "group"),
+        ChatSummary("u3", "Kevin M", "Hello from Kevin", "11:28", 0, false, "dm"),
+        ChatSummary("g4", "Comic Fans", "New episode is live", "10:12", 0, true, "group"),
+        ChatSummary("u4", "Kareen", "See you soon", "09:45", 1, false, "dm")
     )
 
     val alerts = listOf(

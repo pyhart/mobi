@@ -3,7 +3,6 @@ package com.mobi.app.ui
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,19 +39,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mobi.app.data.ChatNav
 import com.mobi.app.data.ChatSummary
+import com.mobi.app.data.RootDb
 import com.mobi.app.data.Sample
 import com.mobi.app.data.Session
 import com.mobi.app.net.MtApi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import com.mobi.app.ui.theme.Divider
 import com.mobi.app.ui.theme.InkPrimary
 import com.mobi.app.ui.theme.InkSecondary
 import com.mobi.app.ui.theme.UnreadBadge
 import com.mobi.app.ui.theme.WaDeep
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-private fun loadGroups(ctx: Context): List<ChatSummary>? {
+private fun restGroups(ctx: Context): List<ChatSummary>? {
     return try {
         val token = Session.token(ctx) ?: return null
         val j = MtApi.groupChatList(token)
@@ -64,7 +65,7 @@ private fun loadGroups(ctx: Context): List<ChatSummary>? {
             for (k in 0 until list.length()) {
                 val g = list.optJSONObject(k) ?: continue
                 val id = g.opt("conversation_id")?.toString() ?: continue
-                out.add(ChatSummary(id, g.optString("name", ""), "", "", 0, true))
+                out.add(ChatSummary(id, g.optString("name", ""), "", "", 0, true, "group"))
             }
         }
         out
@@ -74,14 +75,16 @@ private fun loadGroups(ctx: Context): List<ChatSummary>? {
 }
 
 @Composable
-fun ChatsScreen(onOpenChat: (String) -> Unit) {
+fun ChatsScreen(onOpenChat: () -> Unit) {
     val ctx = LocalContext.current
     var tab by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
-    val live by produceState<List<ChatSummary>?>(initialValue = null) {
-        value = if (Session.loggedIn(ctx)) withContext(Dispatchers.IO) { loadGroups(ctx) } else null
+
+    val convs by produceState<List<ChatSummary>?>(initialValue = null) {
+        value = withContext(Dispatchers.IO) { RootDb.conversations(ctx) ?: restGroups(ctx) }
     }
-    val messages = live ?: Sample.chats
+    val messages = convs?.filter { it.kind != "system" } ?: Sample.chats
+    val notices = convs?.filter { it.kind == "system" }
 
     Column(modifier = Modifier.fillMaxSize().background(Color.White)) {
         Text(
@@ -102,19 +105,24 @@ fun ChatsScreen(onOpenChat: (String) -> Unit) {
             }
             LazyColumn {
                 items(rows, key = { it.conversationId }) { c ->
-                    ChatRow(
-                        name = c.name,
-                        last = c.lastText,
-                        time = c.time,
-                        unread = c.unread,
-                        onClick = { onOpenChat(c.name) }
-                    )
+                    ChatRow(c = c, onClick = {
+                        ChatNav.selected = c
+                        onOpenChat()
+                    })
                 }
             }
         } else {
-            LazyColumn {
-                items(Sample.alerts, key = { it.id }) { a ->
-                    AlertRow(title = a.title, text = a.text, time = a.time)
+            if (notices != null) {
+                LazyColumn {
+                    items(notices, key = { it.conversationId }) { n ->
+                        AlertRow(title = n.name, text = n.lastText, time = n.time)
+                    }
+                }
+            } else {
+                LazyColumn {
+                    items(Sample.alerts, key = { it.id }) { a ->
+                        AlertRow(title = a.title, text = a.text, time = a.time)
+                    }
                 }
             }
         }
@@ -126,15 +134,9 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = Color(0xFFF0F2F5),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .height(40.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(40.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp)
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
             Icon(Icons.Filled.Search, contentDescription = null, tint = InkSecondary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Box(modifier = Modifier.fillMaxWidth()) {
@@ -161,9 +163,7 @@ private fun Segmented(selected: Int, onSelect: (Int) -> Unit) {
             val active = i == selected
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .padding(end = 20.dp)
-                    .clickable { onSelect(i) }
+                modifier = Modifier.padding(end = 20.dp).clickable { onSelect(i) }
             ) {
                 Text(
                     text = label,
@@ -172,59 +172,42 @@ private fun Segmented(selected: Int, onSelect: (Int) -> Unit) {
                     fontSize = 15.sp,
                     modifier = Modifier.padding(vertical = 6.dp)
                 )
-                Box(
-                    modifier = Modifier
-                        .height(2.dp)
-                        .width(if (active) 24.dp else 0.dp)
-                        .background(WaDeep)
-                )
+                Box(modifier = Modifier.height(2.dp).width(if (active) 24.dp else 0.dp).background(WaDeep))
             }
         }
     }
 }
 
 @Composable
-private fun ChatRow(name: String, last: String, time: String, unread: Int, onClick: () -> Unit) {
+private fun ChatRow(c: ChatSummary, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        Avatar(name = name, size = 50.dp)
+        Avatar(name = c.name, size = 50.dp)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = InkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = InkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
-            Text(last, color = InkSecondary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.lastText, color = InkSecondary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End) {
-            Text(time, color = if (unread > 0) WaDeep else InkSecondary, fontSize = 12.sp)
+            Text(c.time, color = if (c.unread > 0) WaDeep else InkSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
-            if (unread > 0) {
+            if (c.unread > 0) {
                 Box(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(UnreadBadge),
+                    modifier = Modifier.size(20.dp).clip(CircleShape).background(UnreadBadge),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(unread.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(c.unread.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Spacer(Modifier.size(20.dp))
             }
         }
     }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 78.dp)
-            .height(1.dp)
-            .background(Divider)
-    )
+    Box(modifier = Modifier.fillMaxWidth().padding(start = 78.dp).height(1.dp).background(Divider))
 }
 
 @Composable
@@ -234,9 +217,9 @@ private fun AlertRow(title: String, text: String, time: String) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = InkPrimary)
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = InkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
-            Text(text, color = InkSecondary, fontSize = 14.sp)
+            Text(text, color = InkSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(time, color = InkSecondary, fontSize = 12.sp)
     }

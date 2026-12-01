@@ -111,7 +111,7 @@ fun AppRoot() {
             modifier = Modifier.padding(inner)
         ) {
             composable("home") { HomeScreen() }
-            composable("chats") { ChatsScreen(onOpenChat = { name -> nav.navigate("chat/$name") }) }
+            composable("chats") { ChatsScreen(onOpenChat = { nav.navigate("chat") }) }
             composable("grabber") { GrabberScreen() }
             composable("profile") { ProfileScreen(onOpenSettings = { nav.navigate("settings") }) }
             composable("settings") {
@@ -123,11 +123,8 @@ fun AppRoot() {
                     }
                 )
             }
-            composable("chat/{name}") { entry ->
-                ChatThreadScreen(
-                    name = entry.arguments?.getString("name").orEmpty(),
-                    onBack = { nav.popBackStack() }
-                )
+            composable("chat") {
+                ChatThreadScreen(onBack = { nav.popBackStack() })
             }
         }
     }

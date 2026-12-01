@@ -6,8 +6,13 @@ data class ChatSummary(
     val lastText: String,
     val time: String,
     val unread: Int,
-    val isGroup: Boolean
+    val isGroup: Boolean,
+    val kind: String = "dm"
 )
+
+object ChatNav {
+    @Volatile var selected: ChatSummary? = null
+}
 
 data class ChatMessage(
     val id: Long,

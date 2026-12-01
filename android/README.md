@@ -14,11 +14,12 @@ Native Android client. Kotlin and Jetpack Compose. Package `com.mobi.app`.
 - Request signing is ported from the toolkit in `net/Mt.kt` (MD5 sign, RSA PKCS1 toon_data, Caesar shift). Same salt and public key as `src/sign.js` and `src/mt.js`.
 - `net/MtApi.kt` calls the confirmed endpoints: `loginEmail`, `getGroupChatList`, `syncMessage`, `treasureBox/list`, `treasureBox/detail`, `treasureBox/open`, `treasureBox/trigger`, `treasureBox/receiveRewards`.
 - `grab/GrabberService.kt` is a foreground service that scans groups, triggers boxes, and claims them with the Instant or Last slot logic, mirroring `src/treasure.js`.
-- The Grabber screen reads live runtime from `grab/GrabberStatus.kt`: real running state, grabbed count, group count, and activity log. The sign-in screen stores the token the service and the Chats list both use.
+- The Grabber screen reads live runtime from `grab/GrabberStatus.kt`: real running state, grabbed count, group count, and activity log. The sign-in screen stores the token the service and the API both use.
+- Chats read MangaToon's `toon_im_db` on the device through root in `data/RootDb.kt`. The conversation list and message threads come from the real `im_conversation`, `im_message`, and `im_user` tables, split into Messages (group and DM) and Notifications (system) by conversation type. Falls back to the REST group list, then sample, if root is unavailable.
 
 ## What is placeholder
 
-- Home cards and chat message threads use sample rows in `data/Sample.kt`. The message text and home feed field schemas are not captured from the app yet, so these stay sample rather than guess field names. The Chats Messages tab is live once signed in.
+- Home cards use sample rows in `data/Sample.kt`. The home feed endpoint is not confirmed yet, so Home stays sample rather than guess it. Chats are live from the device database when root is granted.
 
 ## Build
 

@@ -28,18 +28,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mobi.app.data.ChatMessage
+import com.mobi.app.data.ChatNav
+import com.mobi.app.data.RootDb
 import com.mobi.app.data.Sample
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.mobi.app.ui.theme.BubbleIn
 import com.mobi.app.ui.theme.BubbleOut
 import com.mobi.app.ui.theme.ChatWallpaper
@@ -49,9 +55,17 @@ import com.mobi.app.ui.theme.WaDeep
 import com.mobi.app.ui.theme.WaGreen
 
 @Composable
-fun ChatThreadScreen(name: String, onBack: () -> Unit) {
-    val messages = remember(name) { Sample.thread(name) }
+fun ChatThreadScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val sel = ChatNav.selected
+    val name = (sel?.name ?: "").ifEmpty { "Chat" }
     var draft by remember { mutableStateOf("") }
+
+    val live by produceState<List<ChatMessage>?>(initialValue = null, sel?.conversationId) {
+        val id = sel?.conversationId
+        value = if (id.isNullOrEmpty()) null else withContext(Dispatchers.IO) { RootDb.messages(ctx, id) }
+    }
+    val messages = live ?: Sample.thread(name)
 
     Column(modifier = Modifier.fillMaxSize().background(ChatWallpaper)) {
         ThreadTopBar(name = name, onBack = onBack)
