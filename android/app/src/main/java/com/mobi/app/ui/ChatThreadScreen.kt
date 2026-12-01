@@ -2,6 +2,7 @@ package com.mobi.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,17 +37,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.content.Context
 import com.mobi.app.data.ChatMessage
 import com.mobi.app.data.ChatNav
+import com.mobi.app.data.RootDb
 import com.mobi.app.data.Sample
 import com.mobi.app.data.Session
 import com.mobi.app.net.MtApi
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -107,10 +113,13 @@ fun ChatThreadScreen(onBack: () -> Unit) {
     val sel = ChatNav.selected
     val name = (sel?.name ?: "").ifEmpty { "Chat" }
     var draft by remember { mutableStateOf("") }
+    var replyTo by remember { mutableStateOf<ChatMessage?>(null) }
 
+    // Live messages from the device DB; fall back to the REST (stale) sync, then sample.
     val live by produceState<List<ChatMessage>?>(initialValue = null, sel?.conversationId) {
         val id = sel?.conversationId
-        value = if (id.isNullOrEmpty()) null else withContext(Dispatchers.IO) { restMessages(ctx, id) }
+        value = if (id.isNullOrEmpty()) null
+        else withContext(Dispatchers.IO) { RootDb.messages(ctx, id) ?: restMessages(ctx, id) }
     }
     val messages = live ?: Sample.thread(name)
 
@@ -120,9 +129,76 @@ fun ChatThreadScreen(onBack: () -> Unit) {
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)
         ) {
-            items(messages, key = { it.id }) { m -> Bubble(m) }
+            items(messages, key = { it.id }) { m ->
+                SwipeToReply(onReply = { replyTo = m }) { Bubble(m) }
+            }
         }
-        InputBar(draft = draft, onChange = { draft = it }, onSend = { draft = "" })
+        if (replyTo != null) {
+            ReplyBanner(replyTo!!, onCancel = { replyTo = null })
+        }
+        InputBar(draft = draft, onChange = { draft = it }, onSend = {
+            draft = ""
+            replyTo = null
+        })
+    }
+}
+
+// Swipe a bubble to the right to set it as the reply target, WhatsApp style.
+@Composable
+private fun SwipeToReply(onReply: () -> Unit, content: @Composable () -> Unit) {
+    var offsetPx by remember { mutableStateOf(0f) }
+    val maxDrag = 140f
+    val threshold = 56f
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (offsetPx > threshold) onReply()
+                        offsetPx = 0f
+                    },
+                    onDragCancel = { offsetPx = 0f },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        offsetPx = (offsetPx + dragAmount).coerceIn(0f, maxDrag)
+                    }
+                )
+            }
+            .offset { IntOffset(offsetPx.roundToInt(), 0) }
+    ) { content() }
+}
+
+@Composable
+private fun ReplyBanner(m: ChatMessage, onCancel: () -> Unit) {
+    Surface(color = Color(0xFFF0F2F5)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            Box(modifier = Modifier.width(3.dp).height(34.dp).background(WaDeep))
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    if (m.fromMe) "You" else (m.author.ifEmpty { "Reply" }),
+                    color = WaDeep,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                )
+                Text(
+                    m.text.ifEmpty { if (m.boxId != null) "Gift box" else "" },
+                    color = InkSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 1
+                )
+            }
+            Text(
+                "✕",
+                color = InkSecondary,
+                fontSize = 16.sp,
+                modifier = Modifier.clickable { onCancel() }.padding(start = 10.dp)
+            )
+        }
     }
 }
 

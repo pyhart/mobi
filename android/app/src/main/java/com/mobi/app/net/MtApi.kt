@@ -35,6 +35,11 @@ object MtApi {
         return LoginResult(ok, if (token.isEmpty()) null else token, j.optString("message", ""), uid)
     }
 
+    fun profile(token: String?): JSONObject {
+        val r = Mt.call("/api/users/profile", auth(token))
+        return parse(r.body)
+    }
+
     fun groupChatList(token: String?): JSONObject {
         val r = Mt.call("/api/feeds/getGroupChatList", auth(token))
         return parse(r.body)

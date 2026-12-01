@@ -26,6 +26,11 @@ object Session {
             .apply()
     }
 
+    fun saveUid(ctx: Context, uid: String) {
+        if (uid.isEmpty()) return
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_UID, uid).apply()
+    }
+
     fun clear(ctx: Context) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
     }

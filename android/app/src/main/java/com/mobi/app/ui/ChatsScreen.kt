@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mobi.app.data.ChatNav
 import com.mobi.app.data.ChatSummary
+import com.mobi.app.data.RootDb
 import com.mobi.app.data.Sample
 import com.mobi.app.data.Session
 import com.mobi.app.net.MtApi
@@ -103,11 +104,17 @@ fun ChatsScreen(onOpenChat: () -> Unit) {
     var tab by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
 
+    // Live from the device DB (all conversation kinds); fall back to REST groups, then sample.
     val convs by produceState<List<ChatSummary>?>(initialValue = null) {
-        value = withContext(Dispatchers.IO) { restGroups(ctx) }
+        value = withContext(Dispatchers.IO) { RootDb.conversations(ctx) ?: restGroups(ctx) }
     }
-    val messages = convs?.filter { it.kind != "system" } ?: Sample.chats
-    val notices = convs?.filter { it.kind == "system" }
+    val all = convs ?: Sample.chats
+    val groups = all.filter { it.kind == "group" }
+    val privates = all.filter { it.kind == "dm" }
+    val notices = all.filter { it.kind == "system" }
+
+    fun matches(c: ChatSummary) =
+        query.isBlank() || c.name.contains(query, true) || c.lastText.contains(query, true)
 
     Column(modifier = Modifier.fillMaxSize().background(Color.White)) {
         Text(
@@ -122,33 +129,42 @@ fun ChatsScreen(onOpenChat: () -> Unit) {
         Segmented(selected = tab, onSelect = { tab = it })
         Spacer(Modifier.height(4.dp))
 
-        if (tab == 0) {
-            val rows = messages.filter {
-                query.isBlank() || it.name.contains(query, true) || it.lastText.contains(query, true)
-            }
-            LazyColumn {
-                items(rows, key = { it.conversationId }) { c ->
-                    ChatRow(c = c, onClick = {
-                        ChatNav.selected = c
-                        onOpenChat()
-                    })
-                }
-            }
-        } else {
-            if (notices != null) {
-                LazyColumn {
-                    items(notices, key = { it.conversationId }) { n ->
-                        AlertRow(title = n.name, text = n.lastText, time = n.time)
+        when (tab) {
+            2 -> {
+                val rows = notices.filter { matches(it) }
+                if (rows.isEmpty()) {
+                    EmptyHint("No notifications yet")
+                } else {
+                    LazyColumn {
+                        items(rows, key = { it.conversationId }) { n ->
+                            AlertRow(title = n.name, text = n.lastText, time = n.time)
+                        }
                     }
                 }
-            } else {
-                LazyColumn {
-                    items(Sample.alerts, key = { it.id }) { a ->
-                        AlertRow(title = a.title, text = a.text, time = a.time)
+            }
+            else -> {
+                val rows = (if (tab == 0) groups else privates).filter { matches(it) }
+                if (rows.isEmpty()) {
+                    EmptyHint(if (tab == 0) "No group chats" else "No private chats")
+                } else {
+                    LazyColumn {
+                        items(rows, key = { it.conversationId }) { c ->
+                            ChatRow(c = c, onClick = {
+                                ChatNav.selected = c
+                                onOpenChat()
+                            })
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EmptyHint(text: String) {
+    Box(modifier = Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.TopCenter) {
+        Text(text, color = InkSecondary, fontSize = 15.sp)
     }
 }
 
@@ -180,7 +196,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun Segmented(selected: Int, onSelect: (Int) -> Unit) {
-    val labels = listOf("Messages", "Notifications")
+    val labels = listOf("Groups", "Private", "Notifications")
     Row(modifier = Modifier.padding(horizontal = 16.dp)) {
         labels.forEachIndexed { i, label ->
             val active = i == selected

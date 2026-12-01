@@ -72,19 +72,30 @@ object RootDb {
         available = true
         return try {
             val out = ArrayList<ChatSummary>()
+            // Join the latest message so the preview is the real last line, not the group's
+            // standing description. lastType=7 is a gift box; show a friendly label for it.
             db.rawQuery(
-                "SELECT id, type, title, description, date, unreadCount FROM im_conversation ORDER BY date DESC",
+                "SELECT c.id, c.type, c.title, c.unreadCount, c.date, " +
+                    "m.title AS lastText, m.type AS lastType, m.createAt AS lastAt " +
+                    "FROM im_conversation c " +
+                    "LEFT JOIN im_message m ON m.conversationId = c.id AND m.messageId = c.latestMessageId " +
+                    "ORDER BY c.date DESC",
                 null
             ).use { c ->
                 while (c.moveToNext()) {
                     val type = c.getInt(1)
+                    val lastType = c.getInt(6)
+                    val rawLast = c.getString(5) ?: ""
+                    val last = if (lastType == 7) "Sent a gift box" else rawLast
+                    val lastAt = c.getLong(7)
+                    val convDate = c.getLong(4)
                     out.add(
                         ChatSummary(
                             conversationId = c.getString(0) ?: "",
                             name = c.getString(2) ?: "",
-                            lastText = c.getString(3) ?: "",
-                            time = stamp(c.getLong(4)),
-                            unread = c.getInt(5),
+                            lastText = last,
+                            time = stamp(if (lastAt > 0) lastAt else convDate),
+                            unread = c.getInt(3),
                             isGroup = type == 6,
                             kind = kindOf(type)
                         )

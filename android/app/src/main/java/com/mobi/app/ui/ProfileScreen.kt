@@ -26,27 +26,58 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mobi.app.data.Session
+import com.mobi.app.grab.GrabberStatus
+import com.mobi.app.net.MtApi
 import com.mobi.app.ui.theme.InkPrimary
 import com.mobi.app.ui.theme.InkSecondary
 import com.mobi.app.ui.theme.Mango
 import com.mobi.app.ui.theme.WaDeep
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private data class ProfileData(val name: String, val email: String, val coins: Int, val points: Int)
 
 @Composable
 fun ProfileScreen(onOpenSettings: () -> Unit) {
+    val ctx = LocalContext.current
+    val profile by produceState<ProfileData?>(initialValue = null) {
+        value = withContext(Dispatchers.IO) {
+            val t = Session.token(ctx) ?: return@withContext null
+            val d = MtApi.profile(t).optJSONObject("data") ?: return@withContext null
+            val id = d.opt("id")?.toString() ?: ""
+            if (id.isNotEmpty() && id != "null") Session.saveUid(ctx, id)
+            ProfileData(
+                name = d.optString("nickname", ""),
+                email = d.optString("email", ""),
+                coins = d.optInt("coin_balance", 0),
+                points = d.optInt("points", 0)
+            )
+        }
+    }
+    val grabbed by GrabberStatus.grabbed.collectAsState()
+
     Column(
         modifier = Modifier.fillMaxSize().background(Color(0xFFF7F8FA)).verticalScroll(rememberScrollState())
     ) {
-        ProfileHeader()
+        ProfileHeader(
+            name = profile?.name?.ifEmpty { null } ?: (Session.email(ctx) ?: "Signed in"),
+            subtitle = profile?.email?.ifEmpty { null } ?: "Signed in"
+        )
         Spacer(Modifier.height(12.dp))
-        StatsRow()
+        StatsRow(coins = profile?.coins ?: 0, points = profile?.points ?: 0, grabbed = grabbed)
         Spacer(Modifier.height(12.dp))
         MenuGroup(
             listOf(
@@ -66,7 +97,7 @@ fun ProfileScreen(onOpenSettings: () -> Unit) {
 }
 
 @Composable
-private fun ProfileHeader() {
+private fun ProfileHeader(name: String, subtitle: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -77,16 +108,16 @@ private fun ProfileHeader() {
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.align(Alignment.Center)
         ) {
-            Avatar(name = "Reinhart", size = 72.dp)
+            Avatar(name = name, size = 72.dp)
             Spacer(Modifier.height(10.dp))
-            Text("Reinhart", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("Signed in", color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
+            Text(name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
         }
     }
 }
 
 @Composable
-private fun StatsRow() {
+private fun StatsRow(coins: Int, points: Int, grabbed: Int) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = Color.White,
@@ -94,9 +125,9 @@ private fun StatsRow() {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Stat("Coins", "0")
-            Stat("Points", "0")
-            Stat("Grabbed", "0")
+            Stat("Coins", coins.toString())
+            Stat("Points", points.toString())
+            Stat("Grabbed", grabbed.toString())
         }
     }
 }
