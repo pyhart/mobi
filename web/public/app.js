@@ -347,15 +347,15 @@ function renderChats() {
   }
   renderConvList(box, list, "chats");
 }
+function isGroupType(t) { return Number(t) === 6; }
 async function loadChats() {
   syncToggle("chats");
   renderChats();
   try {
-    const [conv, grp] = await Promise.all([api("/api/conversations"), api("/api/groups/joined")]);
-    const groupIds = new Set((grp.groups || []).map((g) => String(g.id)));
+    const conv = await api("/api/conversations");
     const store0 = chats(); let changed = false;
     (conv.conversations || []).forEach((c) => {
-      if (!c.id || groupIds.has(String(c.id))) return;
+      if (!c.id || isGroupType(c.type)) return;
       const prev = store0[c.id] || {};
       upsertChat({ id: c.id, name: c.name || prev.name, image: c.image || prev.image, kind: "user", lastText: c.lastText || prev.lastText, at: c.at || prev.at || Date.now() });
       changed = true;
@@ -369,7 +369,8 @@ async function loadGroups() {
   syncToggle("groups");
   const box = $("#groups-list"); box.className = ""; box.innerHTML = '<p class="muted">loading...</p>';
   const r = await api("/api/groups/joined");
-  const list = (r.groups || []).map((g) => ({ id: g.id, name: g.name, image: g.image, kind: "group" }));
+  const rows = r.groups || [];
+  const list = (rows.some((g) => g.type != null) ? rows.filter((g) => isGroupType(g.type)) : rows).map((g) => ({ id: g.id, name: g.name, image: g.image, kind: "group" }));
   if (!list.length) {
     box.innerHTML = `<div class="empty"><b>No groups joined</b>Browse the ranking and join a few.<br><button class="btn primary" onclick="document.getElementById('groups-add').click()"><span class="ic" data-icon="plus"></span> Find groups</button></div>`;
     injectIcons(); return;
