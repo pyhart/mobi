@@ -102,8 +102,11 @@ let runtime = { watchingCount: 0, scanning: false, scanStartedAt: 0, groups: 0, 
 let authWarned = false;
 let loopTimer = null;
 const CONCURRENCY = 5;
-const TICK_MS = 3000;
+const TICK_MS = 1000;
+const FULL_SCAN_EVERY = 5;
 const SCAN_WATCHDOG_MS = 25000;
+let scanN = 0;
+let groupCache = [];
 
 async function mapLimit(items, limit, fn) {
   const it = items[Symbol.iterator]();
@@ -184,7 +187,7 @@ async function grab(boxId, conversationId, reason, c) {
   return r;
 }
 
-async function scanGroup(g) {
+async function scanGroup(g, full) {
   if (!state.enabled) return;
   try {
     const trig = await boxTrigger(g.id);
@@ -192,10 +195,12 @@ async function scanGroup(g) {
       const boxId = deepFindBoxId(trig.data || trig);
       if (boxId && !handled.has(boxId)) watchBox(boxId, g.id);
     }
-    const msgs = await syncMessages(g.id, minIds[g.id] || 0);
-    const { found, maxId } = findBoxesInMessages(msgs);
-    if (maxId) minIds[g.id] = Math.max(minIds[g.id] || 0, maxId);
-    found.forEach((f) => { if (!handled.has(f.boxId)) watchBox(f.boxId, g.id); });
+    if (full) {
+      const msgs = await syncMessages(g.id, minIds[g.id] || 0);
+      const { found, maxId } = findBoxesInMessages(msgs);
+      if (maxId) minIds[g.id] = Math.max(minIds[g.id] || 0, maxId);
+      found.forEach((f) => { if (!handled.has(f.boxId)) watchBox(f.boxId, g.id); });
+    }
   } catch (e) {
     pushLog({ result: "group-error", group: g.id, note: e.message });
   }
@@ -204,10 +209,13 @@ async function scanGroup(g) {
 async function scanOnce() {
   if (runtime.scanning || !state.enabled || !getToken()) return;
   runtime.scanning = true; runtime.scanStartedAt = Date.now();
+  const full = (scanN++ % FULL_SCAN_EVERY) === 0;
   try {
-    const groups = await groupChatList();
-    runtime.groups = groups.length;
-    await mapLimit(groups, CONCURRENCY, scanGroup);
+    if (full || !groupCache.length) {
+      groupCache = await groupChatList();
+      runtime.groups = groupCache.length;
+    }
+    await mapLimit(groupCache, CONCURRENCY, (g) => scanGroup(g, full));
   } catch (e) {
     pushLog({ result: "scan-error", note: e.message });
   } finally {
