@@ -80,8 +80,19 @@ async function boot() {
   if (s.signedIn) {
     $("#auth").classList.add("hidden"); $("#app").classList.remove("hidden");
     api("/api/me").then((m) => { ME = m.user; renderMeAvatar(); }).catch(() => {});
-    setView("library");
+    restoreRoute();
   } else { $("#auth").classList.remove("hidden"); $("#app").classList.add("hidden"); }
+}
+
+function restoreRoute() {
+  const h = (location.hash || "").replace("#", "");
+  if (h === "chat") {
+    let last = null; try { last = JSON.parse(localStorage.getItem("mobi-lastchat") || "null"); } catch {}
+    if (last && last.id) { openChat(last, "chats"); return; }
+    setView("chats"); return;
+  }
+  if (["library", "chats", "groups", "profile", "settings", "theme"].includes(h)) setView(h);
+  else setView("library");
 }
 
 /* auth */
@@ -103,6 +114,12 @@ $("#token-form").addEventListener("submit", async (e) => {
 
 /* nav */
 let lastTop = "library";
+const ROUTABLE = ["library", "chats", "groups", "profile", "settings", "theme", "chat"];
+function switchChatSub(sub) {
+  $$("#chats-seg .subseg-btn").forEach((b) => b.classList.toggle("active", b.dataset.sub === sub));
+  $("#chats-list").classList.toggle("hidden", sub !== "messages");
+  $("#alerts-list").classList.toggle("hidden", sub !== "alerts");
+}
 function setView(v, push) {
   if (push && history[history.length - 1] !== push) history.push(push);
   $$(".view").forEach((s) => s.classList.add("hidden"));
@@ -112,8 +129,9 @@ function setView(v, push) {
   $("#back-btn").classList.toggle("hidden", topLevel);
   document.body.classList.toggle("chatview", v === "chat");
   if (topLevel) { history = []; lastTop = v; }
+  if (ROUTABLE.includes(v)) { try { location.hash = v; } catch {} }
   if (v === "library") { $("#q").value = ""; renderHome(); }
-  if (v === "chats") loadChats();
+  if (v === "chats") { switchChatSub("messages"); loadChats(); }
   if (v === "groups") loadGroups();
   if (v === "settings") loadSettings();
   if (v === "profile") loadProfile();
@@ -121,6 +139,7 @@ function setView(v, push) {
   if (v === "theme") loadTheme();
 }
 $$(".navbtn").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+$$("#chats-seg .subseg-btn").forEach((b) => b.addEventListener("click", () => switchChatSub(b.dataset.sub)));
 $("#back-btn").addEventListener("click", () => { if (es) { es.close(); es = null; } setView(history.pop() || "library"); });
 /* profile avatar menu */
 $("#me-btn").addEventListener("click", (e) => { e.stopPropagation(); $("#me-menu").classList.toggle("hidden"); });
@@ -343,7 +362,17 @@ function renderChats() {
   if (!list.length) {
     box.className = "";
     box.innerHTML = `<div class="empty"><b>No chats yet</b>Start a conversation with someone you follow.<br><button class="btn primary" onclick="document.getElementById('chats-add').click()"><span class="ic" data-icon="plus"></span> Find people</button></div>`;
-    injectIcons(); return;
+    injectIcons();
+  } else renderConvList(box, list, "chats");
+  renderAlerts();
+}
+function renderAlerts() {
+  const box = $("#alerts-list");
+  const list = Object.values(chats()).filter((c) => c.kind === "system").sort((a, b) => (b.at || 0) - (a.at || 0));
+  if (!list.length) {
+    box.className = "";
+    box.innerHTML = `<div class="empty"><b>No notifications</b>Likes, followers and system messages show up here.</div>`;
+    return;
   }
   renderConvList(box, list, "chats");
 }
@@ -356,8 +385,9 @@ async function loadChats() {
     const store0 = chats(); let changed = false;
     (conv.conversations || []).forEach((c) => {
       if (!c.id || isGroupType(c.type)) return;
+      const kind = c.kind === "user" ? "user" : "system";
       const prev = store0[c.id] || {};
-      upsertChat({ id: c.id, name: c.name || prev.name, image: c.image || prev.image, kind: "user", lastText: c.lastText || prev.lastText, at: c.at || prev.at || Date.now() });
+      upsertChat({ id: c.id, name: c.name || prev.name, image: c.image || prev.image, kind, lastText: c.lastText || prev.lastText, at: c.at || prev.at || Date.now() });
       changed = true;
     });
     if (changed) renderChats();
@@ -404,6 +434,7 @@ let curMsgs = [], replyTo = null, searchHits = [], searchIdx = -1;
 
 async function openChat(conv, from) {
   chat = conv;
+  try { localStorage.setItem("mobi-lastchat", JSON.stringify({ id: conv.id, name: conv.name, image: conv.image, kind: conv.kind, userId: conv.userId })); } catch {}
   upsertChat({ id: conv.id, name: conv.name, image: conv.image, kind: conv.kind, userId: conv.userId, at: conv.at || Date.now() });
   const ov = contactOv(conv.id);
   const av = $("#chat-avatar");

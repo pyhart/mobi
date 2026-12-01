@@ -233,6 +233,9 @@ input:focus{outline:2px solid var(--ink);outline-offset:1px;border-color:var(--i
 .bubble.them{align-self:flex-start;background:var(--line2);color:var(--text);border-bottom-left-radius:5px}
 .bubble.me{align-self:flex-end;background:var(--accent);color:var(--on-accent);border-bottom-right-radius:5px}
 .bubble.sys{align-self:center;background:transparent;color:var(--muted);font-size:12px;max-width:90%;text-align:center}
+.subseg{display:flex;gap:4px;background:var(--line2);padding:4px;border-radius:11px;margin-bottom:14px}
+.subseg-btn{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:700;padding:8px 10px;border-radius:8px;cursor:pointer}
+.subseg-btn.active{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
 .giftbox-wrap{align-self:center;max-width:86%}
 .giftbox{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,#F7A000,#D6436E);color:#fff;border-radius:14px;padding:12px 14px;box-shadow:var(--shadow)}
 .gb-icon{font-size:26px;flex:none}
