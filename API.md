@@ -45,21 +45,32 @@ The comment params come straight from the comment input class (`vp/a.java`): it 
 
 ## Messaging and groups (runnable)
 
-Chat lives under `/api/feeds/`. It's a sync model: you pull with a cursor, and the live delivery rides a websocket (see Real time).
+Chat lives under `/api/feeds/`. It's a sync model, but the REST sync is **stale** (see the warning below): real-time delivery rides a websocket (see Real time). Everything in this table was re-verified live on 2026-12-01 unless noted.
+
+> **Two things the old notes got wrong, now corrected:**
+> 1. `getGroupChatList` returns **groups only** — private DMs are NOT in it (live payload was `type 6` groups only, zero DMs).
+> 2. `syncMessage` **ignores `min_id`/`limit`**: it returns a fixed ~**22h-stale** 500-message window (identical response for `min_id=0` and `min_id=<maxId>`). So REST chat history is a stale cache. Live/recent messages and DMs are only reachable over the websocket.
+> 3. `getConversationInfo` takes **`id`**, not `conversation_id` (passing `conversation_id` returns `params error`).
 
 | What | Method | Endpoint | Fields |
 |---|---|---|---|
-| My joined groups | GET | `/api/feeds/getGroupChatList` | `_token` (confirmed, returns sections with `conversation_id`, `name`, `image_url`) |
-| Pull messages | POST | `/api/feeds/syncMessage` | `conversation_id`, `min_id` for one chat (confirmed) |
-| List conversations | POST | `/api/feeds/syncConversation` | needs a cursor/param I have not pinned down; a bare call answers `Permission denied` |
+| My joined groups (GROUPS ONLY) | GET | `/api/feeds/getGroupChatList` | `_token`; `data` = sections `{type,type_name,list[]}`, each row `{conversation_id,name,image_url,type}` |
+| Pull messages (STALE ~22h cache) | POST | `/api/feeds/syncMessage` | `conversation_id`, `min_id`, `limit` — but `min_id`/`limit` are ignored; always ~500 msgs, ~22h old |
+| Conversation deltas | POST | `/api/feeds/syncConversation` | POST only (GET = `Permission denied`); returned empty for this account |
+| User deltas | POST | `/api/feeds/syncUser` | `min_id`; rows `{id,nickname,is_following,image_url}` |
 | Send a message | POST | `/api/feeds/sendMessage` | `conversation_id`, `type`, plus the per-type field below (confirmed for text) |
 | Delete / retract a message | POST | `/api/feeds/retractMessage` | `conversation_id`, `message_id` |
-| Conversation info | GET | `/api/feeds/getConversationInfo` | `conversation_id` |
-| Member list | GET | `/api/feeds/getParticipants` | `conversation_id`, `page` |
+| Conversation info | GET | `/api/feeds/getConversationInfo` | **`id`** (the conversation id); rich `{id,type,owner_user_id,name,notice,user_count,max_user_count,join_type,user_roles,...}` |
+| Member list | GET | `/api/feeds/getParticipants` | `conversation_id`, `page`; rows `{id,nickname,level,gender,vip_level,role,...}` |
 | Search members | GET | `/api/feeds/searchParticipants` | `conversation_id`, `word`, `page`, `limit` |
+| Group notices | GET | `/api/feeds/groupChatNotices` | `conversation_id`; rows `{id,title,description,user,actions,...}` |
+| Sticky message | GET | `/api/feeds/getStickyMessage` | `conversation_id` |
+| Group admins | GET | `/api/feeds/admins` | `conversation_id`; rows `{id,nickname,role}` |
+| Auto-message config | GET | `/api/feeds/autoMessageInfo` | `conversation_id`; `{is_open,message}` |
 | Mark as read | POST | `/api/feeds/markRead` | `conversation_id`, `message_id` (0 = all) |
 | Join a group | POST | `/api/feeds/join` | `conversation_id`, `remarks` (confirmed) |
-| Group ranking (all groups) | GET | `/api/groupChat/groupChatRank` | none, returns the ranked list |
+| Chat tab config (public) | GET | `/api/feeds/commonConfig` | none; `{tabs,need_update_types,special_conversations}` |
+| Group ranking (all groups) | GET | `/api/groupChat/groupChatRank` | none; rows `{index,group_id,name,image_url,chat_user_count,user_id,is_full,is_joined}` |
 
 Message `type` and the field the body carries alongside `conversation_id`:
 
@@ -74,7 +85,9 @@ Message `type` and the field the body carries alongside `conversation_id`:
 
 A reply quotes the target with `replied_id`, `replied_text`, `replied_type` added to a type 2 send. Images and voice are uploaded first (see Profile/uploadImage: the same `common/uploadImage` endpoint accepts the audio clip and returns a hosted url used as `media_url`), then referenced by url in the send.
 
-`getGroupChatList` is the authoritative "groups I'm in" list and `groupChatRank` is "all groups ranked", so the two together give you joined vs available. Pulling one chat's history is `syncMessage` with `conversation_id` and `min_id=0`, confirmed live: it returns each message with `from_user_id`, `title` (the text) and `type` (type 1 is a system line like the join notice). A one-to-one DM needs a conversation id I could not derive from read-only calls; that is the one chat piece still to capture.
+`getGroupChatList` is the authoritative "groups I'm in" list and `groupChatRank` is "all groups ranked", so the two together give you joined vs available. Pulling one chat's history is `syncMessage` with `conversation_id`; it returns each message with `from_user_id`, `title` (the text) and `type` (type 1 is a system line like the join notice) — but remember it is a ~22h-stale snapshot and the cursor is ignored, so it is only good for backfill, never for live.
+
+**Private DMs and live messages are not available over REST.** `getGroupChatList` is groups only, `syncConversation` came back empty, and `syncMessage` is stale. The real MangaToon app gets live threads (and DMs) from the websocket IM (`mobi.mangatoon.websocket`, protobuf frames) with the host from `/api/v2/websocket/nodes/list`. That websocket client is the remaining piece to replicate for a root-free live chat; the old "read `toon_im_db` over root" path was only a workaround for not having the socket client.
 
 Two more confirmed from my own capture:
 
@@ -132,6 +145,20 @@ The `data` blob is built with the same `toon_data` function, keyed on `s`. In ot
 
 A novel search row carries `id`, `title`, `image_url`/`big_image_url`, `open_episodes_count`, `watch_count`, `is_end`, `author{ id, name }`, and `first_episode` (object or id) used as the reader's starting `episode_id`.
 
+## Home / library data
+
+For a home screen with Recent / Liked / Subscribed rows, these are the sources (verified live 2026-12-01):
+
+| What | Method | Endpoint | Fields |
+|---|---|---|---|
+| Recently read (history) | GET | `/api/v2/mangatoon-api/contentReadHistory/getHistories` | `page`; rows `{content_id,content_type,last_read_episode_id,last_read_episode_title,last_read_time,read_episode_count,total_episode_count,read_percentage,updated_at,status}` |
+| Upload read history | POST | `/api/v2/mangatoon-api/contentReadHistory/upload` | sync local history up |
+| Bookcase recommendations | GET | `/api/content/bookcaseRecommend` | `data` rows `{id,title,type,image_url,click_url,track_id}` |
+| Mine menu (profile grid) | GET | `/api/v2/mangatoon-api/mine/menu` | `data` = 24 sections `{type,items}` |
+| Mine UI flags | GET | `/api/users/mine` | `{open_my_audio,my_audio_url,check_in_url,sticker_url,live_room_url}` (UI toggles, not favorites) |
+
+**Favorites / subscriptions / likes have no server "my list" endpoint.** `/api/favorites/syncOfDevice` is one-way (POST uploads device favorites, returns only `{status}`; GET = `Permission denied`) and liking is write-only (`/api/content/like`). MangaToon keeps the favorites/subscribe set client-side in `mangatoon.db.en` and merges to the server. So a standalone client should keep its own Liked/Subscribed store (as the app does) rather than expecting a server list. **Recent** is the one of the three that is server-backed, via `contentReadHistory/getHistories`.
+
 ## Treasure boxes (runnable)
 
 | What | Method | Endpoint | Fields |
@@ -165,9 +192,28 @@ What I found here: `reward/send` only sends `content_id` and `count`. It never s
 
 Treasure box send (`exchangeAndSend`): `type` is 1 for a points box or 2 for a coins box, `total_amount` is the total points or coins put in, `total_count` is how many people can claim, `desc` is the caption. Confirmed live: the minimum is 3 members and the amount must be at least the member count, both enforced on the server (`total_count` below 3 returns "You'll have to send to 3 members at least", amount below count returns "params error"). Rejected sends do not deduct anything. A valid 3 points / 3 members box sent successfully and deducted 3 points.
 
-## Real time (notes only)
+## Real time (websocket IM)
 
-Live chat and gift events come over a websocket at `wss://ws-edge00X.itoon.org`. The socket url is signed the same way the normal calls are. If the socket isn't up, the app falls back to polling `/api/feeds/syncMessage`.
+Live chat and gift events come over a websocket. The edge hosts are discovered, not hardcoded:
+
+| What | Method | Endpoint | Notes |
+|---|---|---|---|
+| WS node list (public) | GET | `/api/v2/websocket/nodes/list` | no auth needed; `data` = regions, each with `servers[]` |
+
+Verified live response shape:
+
+```json
+{ "status": "success", "data": [
+  { "region": "sg", "servers": [
+      { "ip": "47.241.250.131", "port": 80, "wss_url": "ws-edge001.itoon.org", "region": "sg", "connect_count": 6265, "status": 0 },
+      { "ip": "8.219.146.77",   "port": 80, "wss_url": "ws-edge002.itoon.org", "region": "sg", "connect_count": 6713, "status": 0 } ] },
+  { "region": "gb", "servers": [ { "wss_url": "gb-ws-edge001.itoon.org", ... } ] },
+  { "region": "id", "servers": [ ... ] } ] }
+```
+
+Pick a server (lowest `connect_count`, `status == 0`), connect to its `wss_url`. The socket url is signed the same way the normal calls are, and `_token` identifies the account. The app falls back to polling `/api/feeds/syncMessage` only when the socket is down — but that fallback is the stale cache, so it is backfill, not live.
+
+**Status:** host discovery is confirmed working. The frame format is protobuf (`mobi.mangatoon.websocket.messages.*`) and the handshake/subscribe sequence (`.subscriber.*`, `.strategy.*`) still has to be reconstructed from the APK before our own client can receive live bodies. This is the open item for root-free live chat.
 
 ## Android client mapping
 
