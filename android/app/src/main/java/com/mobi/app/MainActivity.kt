@@ -35,6 +35,7 @@ import com.mobi.app.ui.ChatThreadScreen
 import com.mobi.app.ui.ChatsScreen
 import com.mobi.app.ui.DiscoverScreen
 import com.mobi.app.ui.GrabberScreen
+import com.mobi.app.ui.GroupInfoScreen
 import com.mobi.app.ui.GroupMembersScreen
 import com.mobi.app.ui.HomeScreen
 import com.mobi.app.ui.LoginScreen
@@ -157,8 +158,12 @@ fun AppRoot() {
             composable("chat") {
                 ChatThreadScreen(
                     onBack = { nav.popBackStack() },
-                    onOpenMembers = { nav.navigate("members") }
+                    onOpenMembers = { nav.navigate("members") },
+                    onOpenInfo = { nav.navigate("groupInfo") }
                 )
+            }
+            composable("groupInfo") {
+                GroupInfoScreen(onBack = { nav.popBackStack() }, onOpenMembers = { nav.navigate("members") })
             }
         }
     }

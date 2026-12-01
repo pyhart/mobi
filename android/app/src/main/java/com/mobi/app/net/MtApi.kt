@@ -130,6 +130,13 @@ object MtApi {
         return parse(Mt.call(path, extra).body).optJSONArray("data") ?: JSONArray()
     }
 
+    /** Group/conversation profile: name, image, description, member count. */
+    fun conversationInfo(token: String?, conversationId: String): JSONObject {
+        val r = Mt.call("/api/feeds/getConversationInfo", auth(token) + mapOf("conversation_id" to conversationId))
+        val j = parse(r.body)
+        return j.optJSONObject("data") ?: j
+    }
+
     fun userInfo(token: String?, userId: String): JSONObject {
         val r = Mt.call("/api/users/info", auth(token) + mapOf("user_id" to userId))
         val j = parse(r.body)

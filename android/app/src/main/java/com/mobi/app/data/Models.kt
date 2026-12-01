@@ -7,7 +7,8 @@ data class ChatSummary(
     val time: String,
     val unread: Int,
     val isGroup: Boolean,
-    val kind: String = "dm"
+    val kind: String = "dm",
+    val image: String? = null
 )
 
 object ChatNav {

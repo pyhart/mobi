@@ -78,31 +78,40 @@ private fun relTime(sec: Long): String {
     }
 }
 
-// Without root the only conversation list MangaToon exposes over REST is getGroupChatList,
-// which returns both group (type 6) and one-to-one (type 5) conversations in nested sections.
+// getGroupChatList is the only conversation list MangaToon exposes over REST. Its payload has
+// been seen as both nested sections (data[].list[]) and a flat array of conversations, so we
+// handle either. Each row is a group (id like gc_*, type 6) or a one-to-one chat (type 5).
 // There is no REST source for system notices, so the Notifications tab stays empty here.
 private fun restGroups(ctx: Context): List<ChatSummary>? {
     return try {
         val token = Session.token(ctx) ?: return null
         val j = MtApi.groupChatList(token)
         val data = j.optJSONArray("data") ?: return null
-        val out = ArrayList<Pair<Long, ChatSummary>>()
+        val rows = ArrayList<org.json.JSONObject>()
         for (i in 0 until data.length()) {
-            val sec = data.optJSONObject(i) ?: continue
-            val list = sec.optJSONArray("list") ?: continue
-            for (k in 0 until list.length()) {
-                val g = list.optJSONObject(k) ?: continue
-                val id = g.opt("conversation_id")?.toString() ?: continue
-                val type = g.optInt("type", 6)
-                // last_message is an object ({title|text, created_at}); fall back to flat fields.
-                val lm = g.optJSONObject("last_message")
-                val last = if (lm != null) firstNonEmpty(lm, "title", "text", "content")
-                else firstNonEmpty(g, "description", "content", "subtitle", "summary")
-                val unread = g.optInt("unread_count", g.optInt("unread", 0))
-                val ts = lm?.optLong("created_at", 0L)?.takeIf { it > 0 }
-                    ?: g.optLong("updated_at", g.optLong("last_message_at", 0L))
-                out.add(ts to ChatSummary(id, g.optString("name", ""), last, relTime(ts), unread, type == 6, if (type == 6) "group" else "dm"))
+            val el = data.optJSONObject(i) ?: continue
+            val list = el.optJSONArray("list")
+            if (list != null) {
+                for (k in 0 until list.length()) list.optJSONObject(k)?.let { rows.add(it) }
+            } else {
+                rows.add(el) // flat shape: the element is the conversation itself
             }
+        }
+        val out = ArrayList<Pair<Long, ChatSummary>>()
+        for (g in rows) {
+            val id = (g.opt("conversation_id") ?: g.opt("id"))?.toString() ?: continue
+            if (id.isEmpty() || id == "null") continue
+            // Prefer explicit type; otherwise infer from the id prefix (groups are gc_*).
+            val type = g.optInt("type", -1)
+            val isGroup = if (type >= 0) type == 6 else id.startsWith("gc_")
+            val lm = g.optJSONObject("last_message")
+            val last = if (lm != null) firstNonEmpty(lm, "title", "text", "content")
+            else firstNonEmpty(g, "last_message", "description", "content", "subtitle", "summary")
+            val unread = g.optInt("unread_count", g.optInt("unread", 0))
+            val ts = lm?.optLong("created_at", 0L)?.takeIf { it > 0 }
+                ?: g.optLong("updated_at", g.optLong("last_message_at", g.optLong("updated_time", 0L)))
+            val image = firstNonEmpty(g, "image_url", "icon", "avatar").ifEmpty { null }
+            out.add(ts to ChatSummary(id, g.optString("name", ""), last, relTime(ts), unread, isGroup, if (isGroup) "group" else "dm", image))
         }
         // Newest conversation first, so a chat with a fresh message rises to the top.
         out.sortByDescending { it.first }
@@ -116,6 +125,7 @@ private fun restGroups(ctx: Context): List<ChatSummary>? {
 fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
     val ctx = LocalContext.current
     var tab by remember { mutableStateOf(0) }
+    var userPicked by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
 
     // Poll every 10s so a chat with a new message rises to the top and unread counts update
@@ -141,6 +151,18 @@ fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
     val privates = all.filter { it.kind == "dm" }
     val notices = all.filter { it.kind == "system" }
 
+    // Land on the first tab that has chats so the list is never hidden behind an empty tab.
+    LaunchedEffect(convs) {
+        if (!userPicked && convs != null) {
+            tab = when {
+                privates.isNotEmpty() -> 0
+                groups.isNotEmpty() -> 1
+                notices.isNotEmpty() -> 2
+                else -> 0
+            }
+        }
+    }
+
     fun matches(c: ChatSummary) =
         query.isBlank() || c.name.contains(query, true) || c.lastText.contains(query, true)
 
@@ -160,7 +182,7 @@ fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
         }
         SearchField(query = query, onChange = { query = it })
         Spacer(Modifier.height(10.dp))
-        Segmented(selected = tab, onSelect = { tab = it })
+        Segmented(selected = tab, onSelect = { tab = it; userPicked = true })
         Spacer(Modifier.height(4.dp))
 
         when (tab) {
@@ -179,7 +201,12 @@ fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
             else -> {
                 val rows = (if (tab == 0) privates else groups).filter { matches(it) }
                 if (rows.isEmpty()) {
-                    EmptyHint(if (tab == 0) "No private chats" else "No group chats")
+                    val hint = when {
+                        tab == 0 && !Session.grabberEnabled(ctx) -> "Private chats sync once the Grabber is on"
+                        tab == 0 -> "No private chats yet"
+                        else -> "No group chats"
+                    }
+                    EmptyHint(hint)
                 } else {
                     LazyColumn {
                         items(rows, key = { it.conversationId }) { c ->
@@ -257,7 +284,7 @@ private fun ChatRow(c: ChatSummary, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        Avatar(name = c.name, size = 50.dp)
+        AvatarImg(name = c.name, image = c.image, size = 50.dp)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(c.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = InkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)

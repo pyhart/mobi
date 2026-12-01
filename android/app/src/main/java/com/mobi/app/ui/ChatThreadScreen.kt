@@ -145,7 +145,7 @@ private fun loadThread(ctx: Context, id: String): List<ChatMessage>? =
     else restMessages(ctx, id)
 
 @Composable
-fun ChatThreadScreen(onBack: () -> Unit, onOpenMembers: () -> Unit = {}) {
+fun ChatThreadScreen(onBack: () -> Unit, onOpenMembers: () -> Unit = {}, onOpenInfo: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val sel = ChatNav.selected
@@ -229,7 +229,7 @@ fun ChatThreadScreen(onBack: () -> Unit, onOpenMembers: () -> Unit = {}) {
     fun cancelRec() { recorder.cancel(); recording = false; locked = false }
 
     Column(modifier = Modifier.fillMaxSize().background(ChatWallpaper)) {
-        ThreadTopBar(name = name, isGroup = isGroup, onBack = onBack, onMembers = onOpenMembers)
+        ThreadTopBar(name = name, image = sel?.image, isGroup = isGroup, onBack = onBack, onMembers = onOpenMembers, onInfo = onOpenInfo)
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -362,7 +362,7 @@ private fun preview(m: ChatMessage): String = when {
 }
 
 @Composable
-private fun ThreadTopBar(name: String, isGroup: Boolean, onBack: () -> Unit, onMembers: () -> Unit) {
+private fun ThreadTopBar(name: String, image: String?, isGroup: Boolean, onBack: () -> Unit, onMembers: () -> Unit, onInfo: () -> Unit) {
     Surface(color = Color.White, shadowElevation = 1.dp) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -375,11 +375,16 @@ private fun ThreadTopBar(name: String, isGroup: Boolean, onBack: () -> Unit, onM
                 modifier = Modifier.size(26.dp).clickable { onBack() }
             )
             Spacer(Modifier.width(8.dp))
-            Avatar(name = name, size = 38.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = InkPrimary)
-                Text(if (isGroup) "tap members to view" else "online", fontSize = 12.sp, color = InkSecondary)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f).then(if (isGroup) Modifier.clickable { onInfo() } else Modifier)
+            ) {
+                AvatarImg(name = name, image = image, size = 38.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = InkPrimary)
+                    Text(if (isGroup) "tap for group info" else "online", fontSize = 12.sp, color = InkSecondary)
+                }
             }
             if (isGroup) {
                 Icon(
