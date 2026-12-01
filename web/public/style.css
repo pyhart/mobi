@@ -233,6 +233,17 @@ input:focus{outline:2px solid var(--ink);outline-offset:1px;border-color:var(--i
 .bubble.them{align-self:flex-start;background:var(--line2);color:var(--text);border-bottom-left-radius:5px}
 .bubble.me{align-self:flex-end;background:var(--accent);color:var(--on-accent);border-bottom-right-radius:5px}
 .bubble.sys{align-self:center;background:transparent;color:var(--muted);font-size:12px;max-width:90%;text-align:center}
+.giftbox-wrap{align-self:center;max-width:86%}
+.giftbox{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,#F7A000,#D6436E);color:#fff;border-radius:14px;padding:12px 14px;box-shadow:var(--shadow)}
+.gb-icon{font-size:26px;flex:none}
+.gb-info{flex:1;min-width:0}
+.gb-title{font-weight:700;font-size:13px}
+.gb-desc{font-size:12px;opacity:.9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gb-claim{flex:none;border:0;background:#fff;color:#B42318;font-weight:800;font-size:13px;padding:8px 16px;border-radius:999px;cursor:pointer;transition:.12s}
+.gb-claim:hover{transform:scale(1.04)}
+.gb-claim:disabled{cursor:default;transform:none}
+.gb-claim.done{background:#1F7A4D;color:#fff}
+.gb-claim.gone{background:rgba(255,255,255,.4);color:#fff}
 .chat .composer{margin-top:12px;margin-bottom:0}
 
 /* discovery */

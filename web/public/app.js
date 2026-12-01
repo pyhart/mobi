@@ -433,6 +433,7 @@ function mapServerMsg(m, i) {
     userId: mine ? null : m.fromUserId,
     text: m.text != null && m.fromName ? m.text : p.text,
     image: m.image || null, audio: m.audio || null, audioDuration: m.audioDuration || 0, sticker: m.sticker || null,
+    box: m.box || null,
     quote: m.reply ? { text: m.reply.text || "", serverId: m.reply.id } : null,
     retracted: !!m.retracted,
   };
@@ -450,9 +451,9 @@ async function loadMessages() {
   if (server.length) {
     const list = server.map(mapServerMsg).filter((m) => !m.retracted);
     const c = chats(); if (!c[chat.id]) c[chat.id] = { id: chat.id };
-    c[chat.id].messages = list.map((m) => ({ who: m.who, sender: m.sender, userId: m.userId, text: m.text, image: m.image, audio: m.audio, audioDuration: m.audioDuration, sticker: m.sticker, quote: m.quote, serverId: m.serverId }));
+    c[chat.id].messages = list.map((m) => ({ who: m.who, sender: m.sender, userId: m.userId, text: m.text, image: m.image, audio: m.audio, audioDuration: m.audioDuration, sticker: m.sticker, box: m.box, quote: m.quote, serverId: m.serverId }));
     const last = list[list.length - 1];
-    if (last) c[chat.id].lastText = last.sticker ? "sticker" : last.image ? "photo" : last.audio ? "voice message" : last.text;
+    if (last) c[chat.id].lastText = last.box ? "gift box" : last.sticker ? "sticker" : last.image ? "photo" : last.audio ? "voice message" : last.text;
     saveChats(c);
     renderMessages(list);
   } else if (!cached.length) {
@@ -468,6 +469,7 @@ function renderMessages(list) {
 function renderMsg(m) {
   const wrap = document.createElement("div"); wrap.className = "msg-wrap " + m.who; wrap.dataset.mid = m.mid;
   if (m.who === "sys") { const b = document.createElement("div"); b.className = "bubble sys"; b.textContent = m.text; wrap.appendChild(b); return wrap; }
+  if (m.box) return renderGiftBox(m, wrap);
   if (m.who === "them" && m.sender) {
     const s = document.createElement("div"); s.className = "msg-sender"; s.textContent = m.sender;
     if (m.userId) { s.classList.add("link"); s.addEventListener("click", (e) => { e.stopPropagation(); openUser({ id: m.userId, name: m.sender }); }); }
@@ -495,6 +497,36 @@ function renderMsg(m) {
     ["pointerup", "pointerleave", "pointermove"].forEach((ev) => wrap.addEventListener(ev, () => clearTimeout(lt)));
   }
   return wrap;
+}
+function renderGiftBox(m, wrap) {
+  wrap.classList.add("giftbox-wrap");
+  const card = document.createElement("div"); card.className = "giftbox";
+  const icon = document.createElement("span"); icon.className = "gb-icon"; icon.textContent = "🎁";
+  const info = document.createElement("div"); info.className = "gb-info";
+  const t = document.createElement("div"); t.className = "gb-title";
+  t.textContent = (m.who === "me" ? "You" : (m.sender || "Someone")) + " sent a gift box";
+  const d = document.createElement("div"); d.className = "gb-desc"; d.textContent = m.text || "Tap claim to open";
+  info.appendChild(t); info.appendChild(d);
+  const btn = document.createElement("button"); btn.className = "gb-claim"; btn.textContent = "Claim";
+  btn.addEventListener("click", () => claimBox(m.box, btn, d));
+  card.appendChild(icon); card.appendChild(info); card.appendChild(btn);
+  wrap.appendChild(card);
+  return wrap;
+}
+async function claimBox(boxId, btn, descEl) {
+  btn.disabled = true; const label = btn.textContent; btn.textContent = "…";
+  const r = await api("/api/treasure/open", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: boxId, conversationId: chat.id }) }) || {};
+  const ok = r.status === "success";
+  const value = r.data && (r.data.value || r.data.amount || r.data.point || r.data.coin);
+  if (ok) {
+    btn.textContent = value != null ? ("+" + value) : "Claimed";
+    btn.classList.add("done");
+    if (value != null) descEl.textContent = "You got " + value;
+  } else {
+    btn.textContent = "Empty"; btn.classList.add("gone");
+    if (r.message) descEl.textContent = r.message;
+    toast(r.message || "could not claim");
+  }
 }
 function midForServerId(sid) { const m = curMsgs.find((x) => String(x.serverId) === String(sid)); return m ? m.mid : -1; }
 async function deleteMessage(m) {
