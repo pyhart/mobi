@@ -1,6 +1,7 @@
 package com.mobi.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,9 +39,9 @@ import com.mobi.app.ui.theme.InkSecondary
 import com.mobi.app.ui.theme.Mango
 
 @Composable
-fun HomeScreen() {
+fun HomeScreen(onSearch: () -> Unit = {}) {
     LazyColumn(modifier = Modifier.fillMaxSize().background(Color.White)) {
-        item { HomeTopBar() }
+        item { HomeTopBar(onSearch) }
         item { FeaturedBanner() }
         item { SectionHeader("Continue reading") }
         item {
@@ -68,14 +69,19 @@ fun HomeScreen() {
 }
 
 @Composable
-private fun HomeTopBar() {
+private fun HomeTopBar(onSearch: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Text("mobi", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Mango)
         Spacer(Modifier.weight(1f))
-        Icon(Icons.Filled.Search, contentDescription = "Search", tint = InkPrimary, modifier = Modifier.size(24.dp))
+        Icon(
+            Icons.Filled.Search,
+            contentDescription = "Search",
+            tint = InkPrimary,
+            modifier = Modifier.size(24.dp).clickable { onSearch() }
+        )
     }
 }
 

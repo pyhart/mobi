@@ -37,6 +37,32 @@ data class ComicCard(
     val tint: Long
 )
 
+data class Novel(
+    val id: String,
+    val title: String,
+    val cover: String?,
+    val episodes: Int,
+    val watch: Long,
+    val isEnd: Boolean,
+    val author: String,
+    val authorId: String?,
+    val firstEpisodeId: String?,
+    val description: String
+)
+
+data class CommentItem(
+    val id: String,
+    val user: String,
+    val userId: String?,
+    val content: String,
+    val likes: Int
+)
+
+/** Selected novel passed to the novel / reader / speed-read screens. */
+object NovelNav {
+    @Volatile var selected: Novel? = null
+}
+
 data class GrabLogEntry(
     val at: String,
     val result: String,

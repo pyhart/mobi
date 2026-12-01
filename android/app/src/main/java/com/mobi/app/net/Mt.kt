@@ -128,4 +128,35 @@ object Mt {
         conn.disconnect()
         return MtResp(code, text, setCookie)
     }
+
+    /** Encrypted POST: signed common params go in the toon_data URL, the inner params are
+     *  toon_data-encrypted in the body with X-Encryption on. Mirrors the toolkit's callEncrypted. */
+    fun callEncrypted(path: String, inner: Map<String, String>, token: String?): MtResp {
+        val ts = System.currentTimeMillis() / 1000
+        val outer = common()
+        if (!token.isNullOrEmpty()) outer["_token"] = token
+        outer["sign"] = makeSign(outer, path)
+        val outerTd = toonData(JSONObject(outer as Map<*, *>).toString(), ts)
+        val url = "$HOST$path?toon_data=${URLEncoder.encode(outerTd, "UTF-8")}&toon_s=$ts"
+        val innerTd = toonData(JSONObject(inner).toString(), ts)
+        val body = "s=$ts&data=${uriEncode(innerTd)}"
+
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 15000
+        conn.readTimeout = 20000
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.setRequestProperty("user-agent", "Dalvik/2.1.0 (Linux; U; Android 13; Pixel 6)")
+        conn.setRequestProperty("toon-network-state", "true")
+        conn.setRequestProperty("accept-encoding", "identity")
+        conn.setRequestProperty("content-type", "application/x-www-form-urlencoded")
+        conn.setRequestProperty("X-Encryption", "on")
+        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+        conn.disconnect()
+        return MtResp(code, text, null)
+    }
 }

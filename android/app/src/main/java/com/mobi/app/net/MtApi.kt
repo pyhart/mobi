@@ -40,6 +40,64 @@ object MtApi {
         return parse(r.body)
     }
 
+    // ---- content: search / novel / reader / speed read ----
+
+    /** Returns the raw data array of novels for a query (fields: id, title, image_url, etc.). */
+    fun searchNovels(token: String?, word: String, page: Int = 0): JSONArray {
+        val r = Mt.call(
+            "/api/v2/mangatoon-api/search/list",
+            auth(token) + mapOf("word" to word, "type" to "0", "page" to page.toString())
+        )
+        return parse(r.body).optJSONArray("data") ?: JSONArray()
+    }
+
+    /** One reader page. GET /api/fictions/content; the response counts as a read server side. */
+    fun fictionsContent(token: String?, episodeId: String): JSONObject {
+        val r = Mt.call("/api/fictions/content", auth(token) + mapOf("id" to episodeId, "prefetch" to "1"))
+        return parse(r.body)
+    }
+
+    /** Encrypted mark-as-read so a page counts toward reading rewards. */
+    fun trackRead(token: String?, contentId: String, episodeId: String, readToken: String?): Boolean {
+        val inner = HashMap<String, String>()
+        inner["content_id"] = contentId
+        inner["episode_id"] = episodeId
+        if (!readToken.isNullOrEmpty()) inner["read_token"] = readToken
+        val r = Mt.callEncrypted("/api/track/read", inner, token)
+        return parse(r.body).optString("status") == "success"
+    }
+
+    fun like(token: String?, contentId: String, episodeId: String): JSONObject {
+        val r = Mt.call("/api/content/like", auth(token), "content_id=${enc(contentId)}&episode_id=${enc(episodeId)}")
+        return parse(r.body)
+    }
+
+    fun follow(token: String?, userId: String): JSONObject {
+        val r = Mt.call("/api/relationship/follow", auth(token), "user_id=${enc(userId)}&source=mobi")
+        return parse(r.body)
+    }
+
+    fun report(token: String?, contentId: String): JSONObject {
+        val r = Mt.call("/api/content/reportContentTitle", auth(token), "content_id=${enc(contentId)}&reason=")
+        return parse(r.body)
+    }
+
+    fun comments(token: String?, contentId: String, episodeId: String, page: Int = 0): JSONArray {
+        val extra = auth(token) + mapOf("content_id" to contentId, "limit" to "20", "page" to page.toString()) +
+            (if (episodeId.isNotEmpty()) mapOf("episode_id" to episodeId) else emptyMap())
+        val r = Mt.call("/api/comments/index", extra)
+        return parse(r.body).optJSONArray("data") ?: JSONArray()
+    }
+
+    fun postComment(token: String?, contentId: String, episodeId: String, content: String): JSONObject {
+        val r = Mt.call(
+            "/api/comments/create",
+            auth(token),
+            "content_id=${enc(contentId)}&episode_id=${enc(episodeId)}&content=${enc(content)}"
+        )
+        return parse(r.body)
+    }
+
     fun groupChatList(token: String?): JSONObject {
         val r = Mt.call("/api/feeds/getGroupChatList", auth(token))
         return parse(r.body)

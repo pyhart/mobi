@@ -36,8 +36,12 @@ import com.mobi.app.ui.ChatsScreen
 import com.mobi.app.ui.GrabberScreen
 import com.mobi.app.ui.HomeScreen
 import com.mobi.app.ui.LoginScreen
+import com.mobi.app.ui.NovelScreen
 import com.mobi.app.ui.ProfileScreen
+import com.mobi.app.ui.ReaderScreen
+import com.mobi.app.ui.SearchScreen
 import com.mobi.app.ui.SettingsScreen
+import com.mobi.app.ui.SpeedReadScreen
 import com.mobi.app.ui.theme.InkSecondary
 import com.mobi.app.ui.theme.MobiTheme
 import com.mobi.app.ui.theme.WaDeep
@@ -110,8 +114,20 @@ fun AppRoot() {
             startDestination = "home",
             modifier = Modifier.padding(inner)
         ) {
-            composable("home") { HomeScreen() }
+            composable("home") { HomeScreen(onSearch = { nav.navigate("search") }) }
             composable("chats") { ChatsScreen(onOpenChat = { nav.navigate("chat") }) }
+            composable("search") {
+                SearchScreen(onBack = { nav.popBackStack() }, onOpenNovel = { nav.navigate("novel") })
+            }
+            composable("novel") {
+                NovelScreen(
+                    onBack = { nav.popBackStack() },
+                    onRead = { nav.navigate("reader") },
+                    onSpeed = { nav.navigate("speed") }
+                )
+            }
+            composable("reader") { ReaderScreen(onBack = { nav.popBackStack() }) }
+            composable("speed") { SpeedReadScreen(onBack = { nav.popBackStack() }) }
             composable("grabber") { GrabberScreen() }
             composable("profile") { ProfileScreen(onOpenSettings = { nav.navigate("settings") }) }
             composable("settings") {
