@@ -411,3 +411,17 @@ body.has-bg .tile .cover,body.has-bg .panel,body.has-bg .stage,body.has-bg .sp-c
   .chat{height:calc(100vh - 100px)}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important}}
+
+.chat-menu-wrap{position:relative}
+.pop-menu{position:absolute;right:0;top:46px;z-index:30;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:6px;min-width:190px;display:flex;flex-direction:column}
+.pop-menu.hidden{display:none}
+.pm-item{text-align:left;border:none;background:transparent;color:var(--ink);padding:10px 12px;border-radius:9px;font-size:14px;font-weight:600;cursor:pointer}
+.pm-item:hover{background:var(--line2)}
+.sticker-sheet{background:var(--surface);border:1px solid var(--line);border-top-left-radius:14px;border-top-right-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.sticker-sheet.hidden{display:none}
+.ss-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+.ss-emoji{border:none;background:transparent;font-size:24px;line-height:1;padding:6px;border-radius:9px;cursor:pointer}
+.ss-emoji:hover{background:var(--line2)}
+#chat-mic.recording{background:var(--bad);color:#fff;border-color:var(--bad);animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
+@media(max-width:620px){.ss-grid{grid-template-columns:repeat(6,1fr)}}

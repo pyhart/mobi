@@ -303,6 +303,15 @@ const routes = {
     let j = {}; try { j = JSON.parse(r.body); } catch {}
     sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "" });
   },
+  "POST /api/chat/markRead": async (req, res) => {
+    const { conversationId, messageId } = await readBody(req);
+    if (!conversationId) return sendJson(res, 400, { error: "conversationId required" });
+    const token = getToken();
+    const body = `conversation_id=${encodeURIComponent(conversationId)}&message_id=${encodeURIComponent(messageId || 0)}`;
+    const r = await call("/api/feeds/markRead", { _token: token }, body);
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "" });
+  },
   "POST /api/chat/sendImage": async (req, res) => {
     const { conversationId, imageUrl, width, height } = await readBody(req);
     if (!conversationId || !imageUrl) return sendJson(res, 400, { error: "conversationId and imageUrl required" });
@@ -319,6 +328,15 @@ const routes = {
     if (!conversationId || !stickerUrl) return sendJson(res, 400, { error: "conversationId and stickerUrl required" });
     const token = getToken();
     const body = `conversation_id=${encodeURIComponent(conversationId)}&type=4&sticker_url=${encodeURIComponent(stickerUrl)}`;
+    const r = await call("/api/feeds/sendMessage", { _token: token }, body);
+    let j = {}; try { j = JSON.parse(r.body); } catch {}
+    sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "" });
+  },
+  "POST /api/chat/sendVoice": async (req, res) => {
+    const { conversationId, audioUrl, duration } = await readBody(req);
+    if (!conversationId || !audioUrl) return sendJson(res, 400, { error: "conversationId and audioUrl required" });
+    const token = getToken();
+    const body = `conversation_id=${encodeURIComponent(conversationId)}&type=5&media_url=${encodeURIComponent(audioUrl)}&media_duration=${encodeURIComponent(duration || 0)}`;
     const r = await call("/api/feeds/sendMessage", { _token: token }, body);
     let j = {}; try { j = JSON.parse(r.body); } catch {}
     sendJson(res, 200, { ok: j.status === "success", status: r.status, msg: j.message || "" });

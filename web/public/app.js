@@ -404,9 +404,11 @@ let curMsgs = [], replyTo = null, searchHits = [], searchIdx = -1;
 async function openChat(conv, from) {
   chat = conv;
   upsertChat({ id: conv.id, name: conv.name, image: conv.image, kind: conv.kind, userId: conv.userId, at: conv.at || Date.now() });
+  const ov = contactOv(conv.id);
   const av = $("#chat-avatar");
-  av.style.backgroundImage = conv.image ? `url('${conv.image}')` : ""; av.textContent = conv.image ? "" : initial(conv.name);
-  $("#chat-name").textContent = cleanName(conv.name) || conv.id;
+  const img = ov.photo || conv.image;
+  av.style.backgroundImage = img ? `url('${img}')` : ""; av.textContent = img ? "" : initial(ov.nick || conv.name);
+  $("#chat-name").textContent = ov.nick || cleanName(conv.name) || conv.id;
   $("#chat-sub").textContent = conv.kind === "group" ? "group chat · tap for members" : "direct message · tap to view profile";
   const head = $(".chat-head-main");
   head.classList.add("link");
@@ -548,6 +550,116 @@ $("#chat-form").addEventListener("submit", async (e) => {
   if (r.ok) { loadMessages(); }
   else toast("send failed" + (r.msg ? ": " + r.msg : ""));
 });
+
+/* per-contact local overrides: nickname and photo, this device only */
+function contactOv(id) { try { return JSON.parse(store.get("mobi-contact-" + id, "null")) || {}; } catch { return {}; } }
+function setContactOv(id, o) { if (o && (o.nick || o.photo)) store.set("mobi-contact-" + id, JSON.stringify(o)); else store.del("mobi-contact-" + id); }
+function applyContactOv() {
+  if (!chat) return;
+  const ov = contactOv(chat.id);
+  const av = $("#chat-avatar");
+  const img = ov.photo || chat.image;
+  av.style.backgroundImage = img ? `url('${img}')` : ""; av.textContent = img ? "" : initial(ov.nick || chat.name);
+  $("#chat-name").textContent = ov.nick || cleanName(chat.name) || chat.id;
+}
+
+/* chat options menu */
+$("#chat-menu-btn").addEventListener("click", (e) => { e.stopPropagation(); $("#chat-menu").classList.toggle("hidden"); });
+document.addEventListener("click", () => $("#chat-menu").classList.add("hidden"));
+$$("#chat-menu .pm-item").forEach((b) => b.addEventListener("click", async () => {
+  $("#chat-menu").classList.add("hidden");
+  const cm = b.dataset.cm;
+  if (cm === "nickname") {
+    const cur = contactOv(chat.id).nick || "";
+    const n = prompt("Nickname for this chat (only you see it)", cur);
+    if (n === null) return;
+    const o = contactOv(chat.id); o.nick = n.trim() || undefined; setContactOv(chat.id, o); applyContactOv(); toast("nickname saved");
+  } else if (cm === "photo") {
+    $("#chat-photo-file").click();
+  } else if (cm === "mark") {
+    const last = curMsgs.filter((m) => m.serverId).slice(-1)[0];
+    const r = await api("/api/chat/markRead", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: chat.id, messageId: last ? last.serverId : 0 }) });
+    toast(r.ok ? "marked as read" : "could not mark read" + (r.msg ? ": " + r.msg : ""));
+  } else if (cm === "clear") {
+    setContactOv(chat.id, {}); applyContactOv(); toast("reset");
+  }
+}));
+$("#chat-photo-file").addEventListener("change", (e) => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = "";
+  readFileAsDataURL(f, (d) => { const o = contactOv(chat.id); o.photo = d; setContactOv(chat.id, o); applyContactOv(); toast("photo set for this chat"); });
+});
+
+/* send image */
+$("#chat-attach").addEventListener("click", () => $("#chat-image-file").click());
+$("#chat-image-file").addEventListener("change", (e) => {
+  const f = e.target.files[0]; if (!f || !chat) return; e.target.value = "";
+  toast("uploading image...");
+  readFileAsDataURL(f, async (d) => {
+    const up = await api("/api/upload/image", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dataUrl: d }) });
+    if (!up.ok || !up.url) return toast("upload failed" + (up.msg ? ": " + up.msg : ""));
+    const r = await api("/api/chat/sendImage", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: chat.id, imageUrl: up.url }) });
+    if (r.ok) loadMessages(); else toast("send failed" + (r.msg ? ": " + r.msg : ""));
+  });
+});
+
+/* stickers: emoji presets send as text, custom upload sends as sticker */
+const EMOJI = ["😀", "😂", "❤️", "👍", "🔥", "🥰", "😎", "😭", "🎉", "💀", "✨", "🙏", "😅", "😍", "😡", "🤔"];
+$("#chat-sticker-btn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const s = $("#sticker-sheet"); s.classList.toggle("hidden");
+  if (!s.classList.contains("hidden")) renderStickers();
+});
+function renderStickers() {
+  const g = $("#ss-grid"); if (g.childElementCount) return;
+  EMOJI.forEach((em) => {
+    const btn = document.createElement("button"); btn.type = "button"; btn.className = "ss-emoji"; btn.textContent = em;
+    btn.addEventListener("click", () => { $("#sticker-sheet").classList.add("hidden"); $("#chat-input").value = em; $("#chat-form").requestSubmit(); });
+    g.appendChild(btn);
+  });
+}
+$("#chat-sticker-file").addEventListener("change", (e) => {
+  const f = e.target.files[0]; if (!f || !chat) return; e.target.value = "";
+  $("#sticker-sheet").classList.add("hidden"); toast("uploading sticker...");
+  readFileAsDataURL(f, async (d) => {
+    const up = await api("/api/upload/image", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dataUrl: d }) });
+    if (!up.ok || !up.url) return toast("upload failed" + (up.msg ? ": " + up.msg : ""));
+    const r = await api("/api/chat/sendSticker", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: chat.id, stickerUrl: up.url }) });
+    if (r.ok) loadMessages(); else toast("send failed" + (r.msg ? ": " + r.msg : ""));
+  });
+});
+
+/* hold to record voice, whatsapp style */
+let mediaRec = null, recChunks = [], recStart = 0, recSend = true;
+const micBtn = $("#chat-mic");
+async function startRec() {
+  if (mediaRec || !chat) return;
+  if (!navigator.mediaDevices || !window.MediaRecorder) return toast("recording not supported here");
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recChunks = []; recSend = true; recStart = Date.now();
+    mediaRec = new MediaRecorder(stream);
+    mediaRec.ondataavailable = (ev) => { if (ev.data.size) recChunks.push(ev.data); };
+    mediaRec.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const rec = mediaRec; mediaRec = null; micBtn.classList.remove("recording");
+      const dur = Date.now() - recStart;
+      if (!recSend || dur < 500) return;
+      const blob = new Blob(recChunks, { type: "audio/webm" });
+      const d = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+      toast("sending voice...");
+      const up = await api("/api/upload/image", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dataUrl: d }) });
+      if (!up.ok || !up.url) return toast("voice upload failed" + (up.msg ? ": " + up.msg : ""));
+      const r = await api("/api/chat/sendVoice", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: chat.id, audioUrl: up.url, duration: dur }) });
+      if (r.ok) loadMessages(); else toast("voice send failed" + (r.msg ? ": " + r.msg : ""));
+    };
+    mediaRec.start(); micBtn.classList.add("recording"); toast("recording, release to send");
+  } catch { toast("mic blocked"); }
+}
+function stopRec(send) { recSend = send; if (mediaRec && mediaRec.state !== "inactive") mediaRec.stop(); }
+micBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); startRec(); });
+micBtn.addEventListener("pointerup", () => stopRec(true));
+micBtn.addEventListener("pointerleave", () => stopRec(false));
+micBtn.addEventListener("pointercancel", () => stopRec(false));
 
 /* in-chat search (telegram style) */
 $("#chat-search-btn").addEventListener("click", () => {

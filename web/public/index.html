@@ -170,6 +170,15 @@
           <span class="avatar" id="chat-avatar"></span>
           <div class="chat-head-main"><div id="chat-name" class="chat-name"></div><div id="chat-sub" class="muted"></div></div>
           <button id="chat-search-btn" class="icon-btn" aria-label="Search messages"><span class="ic" data-icon="search"></span></button>
+          <div class="chat-menu-wrap">
+            <button id="chat-menu-btn" class="icon-btn" aria-label="Chat options"><span class="ic" data-icon="menu"></span></button>
+            <div id="chat-menu" class="pop-menu hidden">
+              <button class="pm-item" data-cm="nickname">Set nickname</button>
+              <button class="pm-item" data-cm="photo">Set photo</button>
+              <button class="pm-item" data-cm="mark">Mark all as read</button>
+              <button class="pm-item" data-cm="clear">Reset nickname and photo</button>
+            </div>
+          </div>
         </div>
         <div id="chat-search" class="chat-search hidden">
           <input id="chat-search-input" placeholder="Search in this chat..." autocomplete="off" />
@@ -184,9 +193,19 @@
           <div class="reply-bar-body"><span class="reply-bar-label">Replying to</span><span id="reply-bar-text"></span></div>
           <button id="reply-cancel" class="reply-x" aria-label="Cancel reply">×</button>
         </div>
+        <div id="sticker-sheet" class="sticker-sheet hidden">
+          <div id="ss-grid" class="ss-grid"></div>
+          <label class="btn small" for="chat-sticker-file">Upload custom sticker</label>
+          <input type="file" id="chat-sticker-file" accept="image/*" hidden />
+        </div>
         <form id="chat-form" class="composer">
+          <button id="chat-attach" class="icon-btn" type="button" aria-label="Send image"><span class="ic" data-icon="plus"></span></button>
+          <button id="chat-sticker-btn" class="icon-btn" type="button" aria-label="Sticker">☺</button>
           <input id="chat-input" placeholder="Message..." autocomplete="off" />
+          <button id="chat-mic" class="icon-btn" type="button" aria-label="Hold to record voice">🎙</button>
           <button class="btn primary" type="submit"><span class="ic" data-icon="send"></span></button>
+          <input type="file" id="chat-image-file" accept="image/*" hidden />
+          <input type="file" id="chat-photo-file" accept="image/*" hidden />
         </form>
       </div>
     </section>
