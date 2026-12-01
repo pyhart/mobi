@@ -6,7 +6,7 @@ import java.net.URLEncoder
 
 object MtApi {
 
-    data class LoginResult(val ok: Boolean, val token: String?, val message: String)
+    data class LoginResult(val ok: Boolean, val token: String?, val message: String, val uid: String = "")
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
@@ -25,7 +25,14 @@ object MtApi {
         val j = parse(r.body)
         val token = j.optString("access_token", "")
         val ok = j.optString("status") == "success" && token.isNotEmpty()
-        return LoginResult(ok, if (token.isEmpty()) null else token, j.optString("message", ""))
+        val data = j.optJSONObject("data")
+        val uid = when {
+            j.has("user_id") -> j.opt("user_id").toString()
+            data != null && data.has("user_id") -> data.opt("user_id").toString()
+            data != null && data.has("id") -> data.opt("id").toString()
+            else -> ""
+        }.let { if (it == "null") "" else it }
+        return LoginResult(ok, if (token.isEmpty()) null else token, j.optString("message", ""), uid)
     }
 
     fun groupChatList(token: String?): JSONObject {

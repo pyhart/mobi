@@ -40,12 +40,18 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Context
 import com.mobi.app.data.ChatMessage
 import com.mobi.app.data.ChatNav
-import com.mobi.app.data.RootDb
 import com.mobi.app.data.Sample
+import com.mobi.app.data.Session
+import com.mobi.app.net.MtApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.mobi.app.ui.theme.BubbleIn
 import com.mobi.app.ui.theme.BubbleOut
 import com.mobi.app.ui.theme.ChatWallpaper
@@ -53,6 +59,47 @@ import com.mobi.app.ui.theme.InkPrimary
 import com.mobi.app.ui.theme.InkSecondary
 import com.mobi.app.ui.theme.WaDeep
 import com.mobi.app.ui.theme.WaGreen
+
+private val hm = SimpleDateFormat("HH:mm", Locale.US)
+
+private fun boxIdFrom(m: JSONObject): String? {
+    val raw = m.optString("extra_data", "")
+    if (raw.isEmpty() || raw == "null") return null
+    return try {
+        val v = JSONObject(raw).opt("treasure_box_id")?.toString()
+        if (v.isNullOrEmpty() || v == "0" || v == "null") null else v
+    } catch (e: Exception) {
+        null
+    }
+}
+
+private fun restMessages(ctx: Context, convId: String): List<ChatMessage>? {
+    return try {
+        val token = Session.token(ctx) ?: return null
+        val arr = MtApi.syncMessages(token, convId, 0L)
+        val uid = Session.uid(ctx)
+        val out = ArrayList<ChatMessage>()
+        for (i in 0 until arr.length()) {
+            val m = arr.optJSONObject(i) ?: continue
+            val sender = m.optString("from_user_id", m.optString("senderUid", ""))
+            val created = m.optLong("created_at", m.optLong("createAt", 0L))
+            val time = if (created > 0) hm.format(Date(created * 1000)) else ""
+            out.add(
+                ChatMessage(
+                    id = m.optString("message_id", m.optString("id", i.toString())),
+                    fromMe = uid.isNotEmpty() && sender == uid,
+                    author = sender,
+                    text = m.optString("title", ""),
+                    time = time,
+                    boxId = boxIdFrom(m)
+                )
+            )
+        }
+        out
+    } catch (e: Exception) {
+        null
+    }
+}
 
 @Composable
 fun ChatThreadScreen(onBack: () -> Unit) {
@@ -63,7 +110,7 @@ fun ChatThreadScreen(onBack: () -> Unit) {
 
     val live by produceState<List<ChatMessage>?>(initialValue = null, sel?.conversationId) {
         val id = sel?.conversationId
-        value = if (id.isNullOrEmpty()) null else withContext(Dispatchers.IO) { RootDb.messages(ctx, id) }
+        value = if (id.isNullOrEmpty()) null else withContext(Dispatchers.IO) { restMessages(ctx, id) }
     }
     val messages = live ?: Sample.thread(name)
 

@@ -16,6 +16,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,9 +35,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mobi.app.data.Session
 import com.mobi.app.net.MtApi
+import com.mobi.app.ui.theme.Divider
 import com.mobi.app.ui.theme.InkPrimary
 import com.mobi.app.ui.theme.InkSecondary
 import com.mobi.app.ui.theme.Mango
+import com.mobi.app.ui.theme.WaDeep
 import com.mobi.app.ui.theme.WaGreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,6 +53,18 @@ fun LoginScreen(onSuccess: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = InkPrimary,
+        unfocusedTextColor = InkPrimary,
+        cursorColor = WaDeep,
+        focusedBorderColor = WaDeep,
+        unfocusedBorderColor = Divider,
+        focusedLabelColor = WaDeep,
+        unfocusedLabelColor = InkSecondary,
+        focusedContainerColor = Color.White,
+        unfocusedContainerColor = Color.White
+    )
 
     Column(
         modifier = Modifier.fillMaxSize().background(Color.White).padding(horizontal = 28.dp),
@@ -66,6 +81,7 @@ fun LoginScreen(onSuccess: () -> Unit) {
             onValueChange = { email = it; error = null },
             label = { Text("Email") },
             singleLine = true,
+            colors = fieldColors,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             modifier = Modifier.fillMaxWidth()
         )
@@ -75,6 +91,7 @@ fun LoginScreen(onSuccess: () -> Unit) {
             onValueChange = { password = it; error = null },
             label = { Text("Password") },
             singleLine = true,
+            colors = fieldColors,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth()
@@ -98,7 +115,7 @@ fun LoginScreen(onSuccess: () -> Unit) {
                     val res = withContext(Dispatchers.IO) { MtApi.login(email.trim(), password) }
                     loading = false
                     if (res.ok && res.token != null) {
-                        Session.save(ctx, res.token, email.trim())
+                        Session.save(ctx, res.token, email.trim(), res.uid)
                         onSuccess()
                     } else {
                         error = res.message.ifBlank { "Sign in failed" }

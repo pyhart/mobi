@@ -6,6 +6,7 @@ object Session {
     private const val PREFS = "mobi_session"
     private const val KEY_TOKEN = "access_token"
     private const val KEY_EMAIL = "email"
+    private const val KEY_UID = "user_id"
     private const val KEY_STRATEGY = "grab_strategy"
 
     fun token(ctx: Context): String? =
@@ -14,10 +15,14 @@ object Session {
     fun email(ctx: Context): String? =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_EMAIL, null)
 
-    fun save(ctx: Context, token: String, email: String?) {
+    fun uid(ctx: Context): String =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_UID, "") ?: ""
+
+    fun save(ctx: Context, token: String, email: String?, uid: String? = null) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_TOKEN, token)
             .putString(KEY_EMAIL, email)
+            .putString(KEY_UID, uid ?: "")
             .apply()
     }
 

@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mobi.app.data.ChatNav
 import com.mobi.app.data.ChatSummary
-import com.mobi.app.data.RootDb
 import com.mobi.app.data.Sample
 import com.mobi.app.data.Session
 import com.mobi.app.net.MtApi
@@ -52,6 +51,27 @@ import com.mobi.app.ui.theme.UnreadBadge
 import com.mobi.app.ui.theme.WaDeep
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+private fun firstNonEmpty(o: JSONObject, vararg keys: String): String {
+    for (key in keys) {
+        val v = o.optString(key, "")
+        if (v.isNotEmpty() && v != "null") return v
+    }
+    return ""
+}
+
+private fun relTime(sec: Long): String {
+    if (sec <= 0) return ""
+    val diff = System.currentTimeMillis() / 1000 - sec
+    return when {
+        diff < 60 -> "now"
+        diff < 3600 -> "${diff / 60}m"
+        diff < 86400 -> "${diff / 3600}h"
+        diff < 604800 -> "${diff / 86400}d"
+        else -> "${diff / 604800}w"
+    }
+}
 
 private fun restGroups(ctx: Context): List<ChatSummary>? {
     return try {
@@ -65,7 +85,10 @@ private fun restGroups(ctx: Context): List<ChatSummary>? {
             for (k in 0 until list.length()) {
                 val g = list.optJSONObject(k) ?: continue
                 val id = g.opt("conversation_id")?.toString() ?: continue
-                out.add(ChatSummary(id, g.optString("name", ""), "", "", 0, true, "group"))
+                val last = firstNonEmpty(g, "last_message", "description", "content", "subtitle", "summary")
+                val unread = g.optInt("unread_count", g.optInt("unread", 0))
+                val ts = g.optLong("updated_at", g.optLong("last_message_at", 0L))
+                out.add(ChatSummary(id, g.optString("name", ""), last, relTime(ts), unread, true, "group"))
             }
         }
         out
@@ -81,7 +104,7 @@ fun ChatsScreen(onOpenChat: () -> Unit) {
     var query by remember { mutableStateOf("") }
 
     val convs by produceState<List<ChatSummary>?>(initialValue = null) {
-        value = withContext(Dispatchers.IO) { RootDb.conversations(ctx) ?: restGroups(ctx) }
+        value = withContext(Dispatchers.IO) { restGroups(ctx) }
     }
     val messages = convs?.filter { it.kind != "system" } ?: Sample.chats
     val notices = convs?.filter { it.kind == "system" }
