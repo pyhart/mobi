@@ -3,6 +3,7 @@ const path = require("node:path");
 const { call } = require("./mt");
 const { getToken } = require("./session");
 const imdb = require("./imdb");
+const keepalive = require("./keepalive");
 
 const STATE_FILE = path.join(__dirname, "..", ".mt-autograb.json");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -253,6 +254,7 @@ function tick() {
 
 function startLoop() {
   if (loopTimer) return;
+  try { keepalive.enable(); } catch {}
   loopTimer = setInterval(tick, TICK_MS);
   scanDb();
   scanOnce();
@@ -260,6 +262,7 @@ function startLoop() {
 
 function stopLoop() {
   if (loopTimer) { clearInterval(loopTimer); loopTimer = null; }
+  try { keepalive.disable(); } catch {}
 }
 
 function setConfig({ enabled, strategy }) {
@@ -281,6 +284,7 @@ function getStatus() {
     lastGrab: state.lastGrab,
     db: imdb.status(),
     dbBoxes: runtime.dbBoxes || 0,
+    keepalive: keepalive.status(),
     log: state.log.slice(0, 10),
   };
 }

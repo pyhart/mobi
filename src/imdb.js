@@ -24,9 +24,11 @@ const ADB = findAdb();
 const PKG = "mobi.mangatoon.comics.aphone";
 const REMOTE = `/data/data/${PKG}/databases`;
 const DB = "toon_im_db";
-const DIR = path.join(os.tmpdir(), "mobi-imdb");
+const DEVDATA = path.join(__dirname, "..", "devdata");
+const DIR = path.join(DEVDATA, "imdb");
 const LOCAL = path.join(DIR, DB);
 const TTL = 1200;
+const CLEAN = process.env.MOBI_NO_DEVDATA === "1" || process.argv.includes("--clean") || process.argv.includes("--no-devdata");
 
 let lastPull = 0, lastErr = null, pulling = false;
 
@@ -37,6 +39,7 @@ function deviceReady() {
   try { return run(["get-state"], 6000).trim() === "device"; } catch { return false; }
 }
 function pull(force) {
+  if (CLEAN) { lastErr = "devdata disabled (MOBI_NO_DEVDATA)"; return false; }
   if (!DatabaseSync) { lastErr = "node:sqlite unavailable (start node with --experimental-sqlite)"; return false; }
   const now = Date.now();
   if (!force && now - lastPull < TTL && fs.existsSync(LOCAL)) return true;
@@ -54,7 +57,7 @@ function pull(force) {
   finally { pulling = false; }
 }
 function query(sql, params) {
-  if (!DatabaseSync || !fs.existsSync(LOCAL)) return [];
+  if (CLEAN || !DatabaseSync || !fs.existsSync(LOCAL)) return [];
   const db = new DatabaseSync(LOCAL, { readOnly: true });
   try { return db.prepare(sql).all(...(params || [])); }
   catch (e) { lastErr = String(e.message || e).slice(0, 160); return []; }
@@ -129,8 +132,16 @@ function liveBoxes(limit) {
   return out;
 }
 
-function status() {
-  return { sqlite: !!DatabaseSync, device: deviceReady(), lastPull, lastErr, haveDb: fs.existsSync(LOCAL) };
+function latestAt() {
+  pull();
+  const rows = query("SELECT MAX(createAt) AS m FROM im_message");
+  const m = rows[0] && rows[0].m;
+  if (!m) return 0;
+  return m > 1e12 ? Math.floor(m / 1000) : m;
 }
 
-module.exports = { conversations, messages, liveBoxes, userMap, status, pull, available: () => !!DatabaseSync };
+function status() {
+  return { sqlite: !!DatabaseSync, clean: CLEAN, device: CLEAN ? false : deviceReady(), lastPull, lastErr, haveDb: fs.existsSync(LOCAL) };
+}
+
+module.exports = { conversations, messages, liveBoxes, userMap, status, pull, latestAt, dir: DEVDATA, adb: ADB, pkg: PKG, remote: REMOTE, deviceReady, available: () => !CLEAN && !!DatabaseSync };
