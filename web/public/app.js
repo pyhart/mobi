@@ -1038,20 +1038,26 @@ function renderAutograbStatus(s) {
   const el = $("#autograb-status"); if (!el) return;
   if (!s.enabled) { el.textContent = "off"; return; }
   let t = `on · ${s.strategy === "instant" ? "instant" : "last slot"}`;
+  if (s.groups) t += ` · ${s.groups} groups`;
   if (s.watching) t += ` · watching ${s.watching}`;
+  if (s.grabbedTotal) t += ` · ${s.grabbedTotal} grabbed`;
   if (s.lastGrab) t += ` · last ${s.lastGrab.ok ? "grabbed" : "failed"} ${fmtTime(s.lastGrab.at)}`;
   el.textContent = t;
 }
+let autograbPoll = null;
 function loadAutograb() {
-  api("/api/autograb").then((s) => {
+  const apply = (s) => {
     $("#autograb-toggle").checked = !!s.enabled;
-    setSeg("autograb-strategy", s.strategy || "last", "strat");
+    setSeg("autograb-strategy", s.strategy || "instant", "strat");
     renderAutograbStatus(s);
-  });
+    if (autograbPoll) { clearInterval(autograbPoll); autograbPoll = null; }
+    if (s.enabled) autograbPoll = setInterval(() => api("/api/autograb").then(renderAutograbStatus), 4000);
+  };
+  api("/api/autograb").then(apply);
 }
 $("#autograb-toggle").addEventListener("change", async (e) => {
-  const s = await api("/api/autograb", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: e.target.checked }) });
-  renderAutograbStatus(s);
+  await api("/api/autograb", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: e.target.checked }) });
+  loadAutograb();
   toast(e.target.checked ? "auto grab on" : "auto grab off");
 });
 $$("#autograb-strategy .seg-b").forEach((b) => b.addEventListener("click", async () => {

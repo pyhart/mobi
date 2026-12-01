@@ -87,13 +87,24 @@ function findBoxesInMessages(msgs) {
   return { found, maxId };
 }
 
-const defaults = { enabled: false, strategy: "last", lastGrab: null, log: [] };
+const defaults = { enabled: false, strategy: "instant", lastGrab: null, grabbedTotal: 0, log: [] };
 let state = Object.assign({}, defaults);
 const minIds = {};
 const handled = new Set();
 const watching = new Set();
-let runtime = { watchingCount: 0, scanning: false };
+let runtime = { watchingCount: 0, scanning: false, scanStartedAt: 0, groups: 0 };
 let loopTimer = null;
+const CONCURRENCY = 5;
+const TICK_MS = 3000;
+const SCAN_WATCHDOG_MS = 25000;
+
+async function mapLimit(items, limit, fn) {
+  const it = items[Symbol.iterator]();
+  const run = () => { const n = it.next(); return n.done ? null : Promise.resolve(fn(n.value)).then(run); };
+  const workers = [];
+  for (let i = 0; i < Math.min(limit, items.length); i++) workers.push(run());
+  await Promise.all(workers);
+}
 
 function loadState() {
   try { state = Object.assign({}, defaults, JSON.parse(fs.readFileSync(STATE_FILE, "utf8"))); }
@@ -102,7 +113,7 @@ function loadState() {
 }
 
 function saveState() {
-  try { fs.writeFileSync(STATE_FILE, JSON.stringify({ enabled: state.enabled, strategy: state.strategy, lastGrab: state.lastGrab, log: state.log.slice(0, 20) }, null, 2)); } catch {}
+  try { fs.writeFileSync(STATE_FILE, JSON.stringify({ enabled: state.enabled, strategy: state.strategy, lastGrab: state.lastGrab, grabbedTotal: state.grabbedTotal || 0, log: state.log.slice(0, 20) }, null, 2)); } catch {}
 }
 
 function pushLog(entry) {
@@ -159,29 +170,37 @@ async function grab(boxId, conversationId, reason, c) {
   const ok = r.status === "success";
   handled.add(boxId);
   const value = (r.data && (r.data.value || r.data.amount || r.data.point || r.data.coin)) || null;
+  if (ok) state.grabbedTotal = (state.grabbedTotal || 0) + 1;
   state.lastGrab = { at: new Date().toISOString(), boxId, ok, value, reason };
   pushLog({ boxId, result: ok ? "grabbed" : "failed", reason, value, msg: r.message || "", total: c && c.total, opened: c && c.opened });
   if (ok) { try { await receiveRewards(); } catch {} }
   return r;
 }
 
+async function scanGroup(g) {
+  if (!state.enabled) return;
+  try {
+    const trig = await boxTrigger(g.id);
+    if (trig && trig.status === "success") {
+      const boxId = deepFindBoxId(trig.data || trig);
+      if (boxId && !handled.has(boxId)) watchBox(boxId, g.id);
+    }
+    const msgs = await syncMessages(g.id, minIds[g.id] || 0);
+    const { found, maxId } = findBoxesInMessages(msgs);
+    if (maxId) minIds[g.id] = Math.max(minIds[g.id] || 0, maxId);
+    found.forEach((f) => { if (!handled.has(f.boxId)) watchBox(f.boxId, g.id); });
+  } catch (e) {
+    pushLog({ result: "group-error", group: g.id, note: e.message });
+  }
+}
+
 async function scanOnce() {
   if (runtime.scanning || !state.enabled || !getToken()) return;
-  runtime.scanning = true;
+  runtime.scanning = true; runtime.scanStartedAt = Date.now();
   try {
     const groups = await groupChatList();
-    for (const g of groups) {
-      if (!state.enabled) break;
-      const trig = await boxTrigger(g.id);
-      if (trig && trig.status === "success") {
-        const boxId = deepFindBoxId(trig.data || trig);
-        if (boxId && !handled.has(boxId)) watchBox(boxId, g.id);
-      }
-      const msgs = await syncMessages(g.id, minIds[g.id] || 0);
-      const { found, maxId } = findBoxesInMessages(msgs);
-      if (maxId) minIds[g.id] = Math.max(minIds[g.id] || 0, maxId);
-      found.forEach((f) => { if (!handled.has(f.boxId)) watchBox(f.boxId, g.id); });
-    }
+    runtime.groups = groups.length;
+    await mapLimit(groups, CONCURRENCY, scanGroup);
   } catch (e) {
     pushLog({ result: "scan-error", note: e.message });
   } finally {
@@ -189,9 +208,14 @@ async function scanOnce() {
   }
 }
 
+function tick() {
+  if (runtime.scanning && runtime.scanStartedAt && Date.now() - runtime.scanStartedAt > SCAN_WATCHDOG_MS) runtime.scanning = false;
+  scanOnce();
+}
+
 function startLoop() {
   if (loopTimer) return;
-  loopTimer = setInterval(scanOnce, 5000);
+  loopTimer = setInterval(tick, TICK_MS);
   scanOnce();
 }
 
@@ -212,6 +236,8 @@ function getStatus() {
     enabled: state.enabled,
     strategy: state.strategy,
     watching: runtime.watchingCount,
+    groups: runtime.groups,
+    grabbedTotal: state.grabbedTotal || 0,
     lastGrab: state.lastGrab,
     log: state.log.slice(0, 10),
   };
