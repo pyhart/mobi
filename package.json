@@ -8,6 +8,8 @@
   "scripts": {
     "start": "node src/index.js",
     "web": "node web/server.js",
+    "web:clean": "node web/server.js --clean",
+    "snapshot": "node tools/snapshot.js",
     "login": "node src/login.js",
     "register": "node src/account.js",
     "verify": "node src/verify.js"
