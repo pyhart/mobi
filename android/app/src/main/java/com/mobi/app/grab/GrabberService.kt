@@ -10,10 +10,18 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.mobi.app.R
 import com.mobi.app.data.Session
 import com.mobi.app.net.MtApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -25,17 +33,22 @@ class GrabberService : Service() {
         const val EXTRA_STRATEGY = "strategy"
         private const val CHANNEL_ID = "mobi_grabber"
         private const val NOTIF_ID = 4201
-        private const val TICK_MS = 1500L
-        private const val FULL_SCAN_EVERY = 5
+        private const val TAG = "mobigrab"
+        private const val TICK_MS = 1200L
+        private const val GROUP_REFRESH_TICKS = 20
+        private const val FRESH_SEC = 180L
     }
 
     @Volatile private var running = false
     @Volatile private var strategy = "instant"
     private var worker: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private val handled = HashSet<String>()
-    private val minIds = HashMap<String, Long>()
-    private var grabbed = 0
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val handled = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val watching = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val minIds = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private var groupCache: List<Pair<String, String>> = emptyList()
+    @Volatile private var grabbed = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,8 +57,8 @@ class GrabberService : Service() {
             stopEverything()
             return START_NOT_STICKY
         }
-        strategy = intent?.getStringExtra(EXTRA_STRATEGY) ?: "instant"
-        startForegroundSafe(statusText("Starting"))
+        strategy = intent?.getStringExtra(EXTRA_STRATEGY) ?: Session.strategy(this)
+        startForegroundSafe("Starting")
         acquireWakeLock()
         GrabberStatus.setRunning(true)
         if (!running) {
@@ -61,21 +74,28 @@ class GrabberService : Service() {
     }
 
     private fun loop() {
-        var scanN = 0
+        var tick = 0
         while (running) {
             try {
                 val token = Session.token(this)
                 if (token.isNullOrEmpty()) {
-                    updateNotification(statusText("Waiting for sign in"))
+                    GrabberStatus.setNote("Waiting for sign in")
+                    updateNotification("Waiting for sign in")
                 } else {
-                    val full = scanN % FULL_SCAN_EVERY == 0
-                    scanTick(token, full)
-                    updateNotification(statusText("Grabbed $grabbed"))
+                    if (groupCache.isEmpty() || tick % GROUP_REFRESH_TICKS == 0) {
+                        groupCache = groupList(token)
+                        GrabberStatus.setGroups(groupCache.size)
+                    }
+                    val seen = scanAll(token, groupCache)
+                    GrabberStatus.setNote("${groupCache.size} groups, grabbed $grabbed")
+                    updateNotification("${groupCache.size} groups, grabbed $grabbed")
+                    Log.d(TAG, "tick=$tick groups=${groupCache.size} grabbed=$grabbed boxesSeen=$seen watching=${watching.size}")
                 }
             } catch (e: Exception) {
-                updateNotification(statusText("Retrying"))
+                Log.e(TAG, "tick error: ${e.message}", e)
+                GrabberStatus.setNote("Retrying: ${e.message}")
             }
-            scanN++
+            tick++
             try {
                 Thread.sleep(TICK_MS)
             } catch (e: InterruptedException) {
@@ -84,55 +104,66 @@ class GrabberService : Service() {
         }
     }
 
-    private fun scanTick(token: String, full: Boolean) {
-        val groups = groupList(token)
-        GrabberStatus.setGroups(groups.size)
-        for (g in groups) {
-            if (!running) return
-            val convId = g.first
-            val trig = MtApi.boxTrigger(token, convId)
-            if (trig.optString("status") == "success") {
-                findBoxId(trig)?.let { if (it !in handled) watchBox(token, it, convId) }
+    private fun scanAll(token: String, groups: List<Pair<String, String>>): Int = runBlocking {
+        var total = 0
+        if (groups.isEmpty()) return@runBlocking 0
+        val counts = groups.map { g ->
+            async {
+                if (!running) 0 else scanGroup(token, g.first)
             }
-            if (full) {
-                val msgs = MtApi.syncMessages(token, convId, minIds[convId] ?: 0L)
-                var maxId = minIds[convId] ?: 0L
-                for (i in 0 until msgs.length()) {
-                    val m = msgs.optJSONObject(i) ?: continue
-                    val mid = m.optLong("message_id", m.optLong("id", 0L))
-                    if (mid > maxId) maxId = mid
-                    findBoxId(m)?.let { if (it !in handled) watchBox(token, it, convId) }
-                }
-                minIds[convId] = maxId
-            }
-        }
+        }.awaitAll()
+        for (c in counts) total += c
+        total
     }
 
-    private fun groupList(token: String): List<Pair<String, String>> {
-        val j = MtApi.groupChatList(token)
-        val out = ArrayList<Pair<String, String>>()
-        val data = j.optJSONArray("data") ?: return out
-        for (i in 0 until data.length()) {
-            val sec = data.optJSONObject(i) ?: continue
-            val list = sec.optJSONArray("list") ?: continue
-            for (k in 0 until list.length()) {
-                val g = list.optJSONObject(k) ?: continue
-                val id = g.opt("conversation_id")?.toString() ?: continue
-                out.add(id to g.optString("name", ""))
+    private fun scanGroup(token: String, convId: String): Int {
+        var seen = 0
+        try {
+            val msgs = MtApi.syncMessages(token, convId, minIds[convId] ?: 0L)
+            var maxId = minIds[convId] ?: 0L
+            val now = System.currentTimeMillis() / 1000
+            for (i in 0 until msgs.length()) {
+                val m = msgs.optJSONObject(i) ?: continue
+                val mid = m.optLong("message_id", m.optLong("id", 0L))
+                if (mid > maxId) maxId = mid
+                val box = findBoxId(m) ?: continue
+                seen++
+                val created = m.optLong("created_at", m.optLong("createAt", now))
+                if (now - created > FRESH_SEC) {
+                    handled.add(box)
+                    continue
+                }
+                handle(token, box, convId)
             }
+            minIds[convId] = maxId
+        } catch (e: Exception) {
+            Log.w(TAG, "sync $convId: ${e.message}")
         }
-        return out
+        try {
+            val trig = MtApi.boxTrigger(token, convId)
+            if (trig.optString("status") == "success") {
+                findBoxId(trig)?.let { seen++; handle(token, it, convId) }
+            }
+        } catch (e: Exception) {
+        }
+        return seen
+    }
+
+    private fun handle(token: String, boxId: String, convId: String) {
+        if (boxId in handled || boxId in watching) return
+        if (strategy == "last") {
+            scope.launch { watchBox(token, boxId, convId) }
+        } else {
+            grab(token, boxId, convId)
+        }
     }
 
     private fun watchBox(token: String, boxId: String, convId: String) {
-        if (boxId in handled) return
-        if (strategy == "instant") {
-            grab(token, boxId, convId)
-            return
-        }
-        val deadline = System.currentTimeMillis() + 45000
-        GrabberStatus.setWatching(GrabberStatus.watching.value + 1)
+        if (boxId in handled || boxId in watching) return
+        watching.add(boxId)
+        GrabberStatus.setWatching(watching.size)
         try {
+            val deadline = System.currentTimeMillis() + 45000
             while (running && System.currentTimeMillis() < deadline) {
                 val d = MtApi.boxDetail(token, boxId, 0).optJSONObject("data") ?: JSONObject()
                 val total = d.optInt("total_count", 0)
@@ -147,32 +178,61 @@ class GrabberService : Service() {
                     return
                 }
                 try {
-                    Thread.sleep(1200)
+                    Thread.sleep(1000)
                 } catch (e: InterruptedException) {
                     return
                 }
             }
             grab(token, boxId, convId)
         } finally {
-            GrabberStatus.setWatching(maxOf(0, GrabberStatus.watching.value - 1))
+            watching.remove(boxId)
+            GrabberStatus.setWatching(watching.size)
         }
     }
 
     private fun grab(token: String, boxId: String, convId: String) {
         if (boxId in handled) return
         handled.add(boxId)
-        val r = MtApi.boxOpen(token, boxId, convId)
-        if (r.optString("status") == "success") {
-            grabbed++
-            GrabberStatus.incGrabbed()
-            GrabberStatus.addLog("grabbed", "Box $boxId")
-            try {
-                MtApi.receiveRewards(token)
-            } catch (e: Exception) {
+        try {
+            val r = MtApi.boxOpen(token, boxId, convId)
+            val ok = r.optString("status") == "success"
+            Log.d(TAG, "grab box=$boxId ok=$ok msg=${r.optString("message", "")}")
+            if (ok) {
+                grabbed++
+                GrabberStatus.incGrabbed()
+                GrabberStatus.addLog("grabbed", "Box $boxId")
+                try {
+                    MtApi.receiveRewards(token)
+                } catch (e: Exception) {
+                }
+            } else {
+                GrabberStatus.addLog("failed", "Box $boxId ${r.optString("message", "")}")
             }
-        } else {
-            GrabberStatus.addLog("failed", "Box $boxId " + r.optString("message", ""))
+        } catch (e: Exception) {
+            Log.w(TAG, "grab error $boxId: ${e.message}")
+            GrabberStatus.addLog("error", "Box $boxId ${e.message}")
         }
+    }
+
+    private fun groupList(token: String): List<Pair<String, String>> {
+        val j = MtApi.groupChatList(token)
+        val status = j.optString("status", "?")
+        val out = ArrayList<Pair<String, String>>()
+        val data = j.optJSONArray("data")
+        if (data != null) {
+            for (i in 0 until data.length()) {
+                val sec = data.optJSONObject(i) ?: continue
+                val list = sec.optJSONArray("list") ?: continue
+                for (k in 0 until list.length()) {
+                    val g = list.optJSONObject(k) ?: continue
+                    val id = g.opt("conversation_id")?.toString() ?: continue
+                    out.add(id to g.optString("name", ""))
+                }
+            }
+        }
+        Log.d(TAG, "groupList status=$status msg=${j.optString("message", "")} groups=${out.size}")
+        if (out.isEmpty()) GrabberStatus.setNote("No groups (status=$status ${j.optString("message", "")})")
+        return out
     }
 
     private fun findBoxId(node: Any?, seen: HashSet<Int> = HashSet()): String? {
@@ -184,7 +244,7 @@ class GrabberService : Service() {
                 while (keys.hasNext()) {
                     val k = keys.next()
                     val v = node.opt(k)
-                    if (k == "treasure_box_id" && v != null && v.toString().isNotEmpty() && v.toString() != "null") {
+                    if ((k == "treasure_box_id" || k == "treasureBoxId") && v != null && v.toString().isNotEmpty() && v.toString() != "null" && v.toString() != "0") {
                         return v.toString()
                     }
                     if (v is String && v.length > 1 && (v[0] == '{' || v[0] == '[')) {
@@ -242,8 +302,6 @@ class GrabberService : Service() {
         }
     }
 
-    private fun statusText(state: String): String = "$state"
-
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld == true) return
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -257,6 +315,7 @@ class GrabberService : Service() {
         running = false
         GrabberStatus.setRunning(false)
         GrabberStatus.setWatching(0)
+        GrabberStatus.setNote("Stopped")
         worker?.interrupt()
         worker = null
         try {
