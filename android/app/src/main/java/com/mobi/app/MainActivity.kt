@@ -118,7 +118,7 @@ fun AppRoot() {
             startDestination = "home",
             modifier = Modifier.padding(inner)
         ) {
-            composable("home") { HomeScreen(onSearch = { nav.navigate("search") }) }
+            composable("home") { HomeScreen(onSearch = { nav.navigate("search") }, onOpenNovel = { nav.navigate("novel") }) }
             composable("chats") {
                 ChatsScreen(
                     onOpenChat = { nav.navigate("chat") },

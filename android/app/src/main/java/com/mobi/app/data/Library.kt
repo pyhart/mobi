@@ -10,6 +10,7 @@ object Library {
     private const val PREFS = "mobi_library"
     private const val KEY_SAVED = "saved"
     private const val KEY_RECENT = "recent"
+    private const val KEY_LIKED = "liked"
     private const val RECENT_MAX = 24
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -56,9 +57,26 @@ object Library {
         prefs(ctx).edit().putString(key, arr.toString()).apply()
     }
 
+    // "Subscribed" on the home screen == saved titles (MangaToon keeps favorites client side;
+    // there is no server favorites list endpoint, only a one way favorites/syncOfDevice upload).
     fun saved(ctx: Context): List<Novel> = readArray(ctx, KEY_SAVED)
 
     fun recent(ctx: Context): List<Novel> = readArray(ctx, KEY_RECENT)
+
+    // "Liked" on the home screen. Server like is write only (no "my likes" list), so we mirror
+    // each successful like locally, newest first.
+    fun liked(ctx: Context): List<Novel> = readArray(ctx, KEY_LIKED)
+
+    fun isLiked(ctx: Context, id: String): Boolean = liked(ctx).any { it.id == id }
+
+    fun addLiked(ctx: Context, n: Novel) {
+        val list = liked(ctx).toMutableList()
+        list.removeAll { it.id == n.id }
+        list.add(0, n)
+        writeArray(ctx, KEY_LIKED, list)
+    }
+
+    fun clearLiked(ctx: Context) = prefs(ctx).edit().remove(KEY_LIKED).apply()
 
     fun isSaved(ctx: Context, id: String): Boolean = saved(ctx).any { it.id == id }
 

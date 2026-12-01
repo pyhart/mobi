@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.sp
 import com.mobi.app.data.ChatNav
 import com.mobi.app.data.ChatSummary
 import com.mobi.app.data.RootDb
-import com.mobi.app.data.Sample
 import com.mobi.app.data.Session
 import com.mobi.app.net.MtApi
 import com.mobi.app.ui.theme.Divider
@@ -57,6 +56,12 @@ import com.mobi.app.ui.theme.WaDeep
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+
+private sealed interface ChatLoad {
+    object Loading : ChatLoad
+    object NeedSignIn : ChatLoad
+    data class Data(val list: List<ChatSummary>) : ChatLoad
+}
 
 private fun firstNonEmpty(o: JSONObject, vararg keys: String): String {
     for (key in keys) {
@@ -86,7 +91,10 @@ private fun restGroups(ctx: Context): List<ChatSummary>? {
     return try {
         val token = Session.token(ctx) ?: return null
         val j = MtApi.groupChatList(token)
-        val data = j.optJSONArray("data") ?: return null
+        // status != success means the token is missing/expired ("Please login first"); signal that
+        // (return null) rather than pretending there are no chats.
+        if (j.optString("status") != "success") return null
+        val data = j.optJSONArray("data") ?: org.json.JSONArray()
         val rows = ArrayList<org.json.JSONObject>()
         for (i in 0 until data.length()) {
             val el = data.optJSONObject(i) ?: continue
@@ -140,20 +148,21 @@ fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
 
     // REST by default (no root prompt). Only once the grabber is enabled do we read the
     // on-device DB, which gives every conversation kind including private chats and notices.
-    val convs by produceState<List<ChatSummary>?>(initialValue = null, tick) {
+    val load by produceState<ChatLoad>(ChatLoad.Loading, tick) {
         value = withContext(Dispatchers.IO) {
-            if (Session.grabberEnabled(ctx)) RootDb.conversations(ctx) ?: restGroups(ctx)
+            val list = if (Session.grabberEnabled(ctx)) (RootDb.conversations(ctx) ?: restGroups(ctx))
             else restGroups(ctx)
+            if (list == null) ChatLoad.NeedSignIn else ChatLoad.Data(list)
         }
     }
-    val all = convs ?: Sample.chats
-    val groups = all.filter { it.kind == "group" }
-    val privates = all.filter { it.kind == "dm" }
-    val notices = all.filter { it.kind == "system" }
+    val all = (load as? ChatLoad.Data)?.list
+    val groups = all?.filter { it.kind == "group" } ?: emptyList()
+    val privates = all?.filter { it.kind == "dm" } ?: emptyList()
+    val notices = all?.filter { it.kind == "system" } ?: emptyList()
 
     // Land on the first tab that has chats so the list is never hidden behind an empty tab.
-    LaunchedEffect(convs) {
-        if (!userPicked && convs != null) {
+    LaunchedEffect(load) {
+        if (!userPicked && all != null) {
             tab = when {
                 privates.isNotEmpty() -> 0
                 groups.isNotEmpty() -> 1
@@ -185,7 +194,12 @@ fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
         Segmented(selected = tab, onSelect = { tab = it; userPicked = true })
         Spacer(Modifier.height(4.dp))
 
-        when (tab) {
+        if (all == null) {
+            EmptyHint(
+                if (load is ChatLoad.Loading) "Loading chats..."
+                else "Could not load your chats. Your session may have expired, sign in again from Profile."
+            )
+        } else when (tab) {
             2 -> {
                 val rows = notices.filter { matches(it) }
                 if (rows.isEmpty()) {

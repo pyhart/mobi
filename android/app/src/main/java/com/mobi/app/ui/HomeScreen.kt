@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,86 +26,68 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.mobi.app.data.ComicCard
-import com.mobi.app.data.Sample
+import com.mobi.app.data.Library
+import com.mobi.app.data.Novel
+import com.mobi.app.data.NovelNav
 import com.mobi.app.ui.theme.InkPrimary
 import com.mobi.app.ui.theme.InkSecondary
 import com.mobi.app.ui.theme.Mango
 
+// Home = search on top, then Recent (recently opened), Liked, Subscribed (saved).
+// Recent/Liked/Subscribed are the on-device library stores, which is how MangaToon itself
+// keeps favorites (there is no server "my list" endpoint). They fill in as you read, like and save.
 @Composable
-fun HomeScreen(onSearch: () -> Unit = {}) {
+fun HomeScreen(onSearch: () -> Unit = {}, onOpenNovel: () -> Unit = {}) {
+    val ctx = LocalContext.current
+    val recent = Library.recent(ctx)
+    val liked = Library.liked(ctx)
+    val subscribed = Library.saved(ctx)
+
+    val open: (Novel) -> Unit = { n -> NovelNav.selected = n; onOpenNovel() }
+
     LazyColumn(modifier = Modifier.fillMaxSize().background(Color.White)) {
-        item { HomeTopBar(onSearch) }
-        item { FeaturedBanner() }
-        item { SectionHeader("Continue reading") }
-        item {
-            LazyRow(
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(Sample.continueReading, key = { it.id }) { WideCard(it) }
-            }
-        }
-        item { SectionHeader("For you") }
-        items(Sample.forYou.chunked(3)) { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                row.forEach { card ->
-                    Box(modifier = Modifier.weight(1f)) { GridCard(card) }
-                }
-                repeat(3 - row.size) { Box(modifier = Modifier.weight(1f)) {} }
-            }
-        }
+        item { HomeTopBar() }
+        item { SearchBar(onSearch) }
+        item { Section("Recent", recent, "Titles you open show up here", open) }
+        item { Section("Liked", liked, "Tap Like on a title to add it", open) }
+        item { Section("Subscribed", subscribed, "Save a title to subscribe", open) }
         item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
 @Composable
-private fun HomeTopBar(onSearch: () -> Unit) {
+private fun HomeTopBar() {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
     ) {
-        Text("mobi", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Mango)
-        Spacer(Modifier.weight(1f))
-        Icon(
-            Icons.Filled.Search,
-            contentDescription = "Search",
-            tint = InkPrimary,
-            modifier = Modifier.size(24.dp).clickable { onSearch() }
-        )
+        Text("mobi", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Mango)
     }
 }
 
 @Composable
-private fun FeaturedBanner() {
+private fun SearchBar(onSearch: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(160.dp)
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFFF0F2F5),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(42.dp).clickable { onSearch() }
     ) {
-        Box(
-            modifier = Modifier.background(
-                Brush.horizontalGradient(listOf(Color(0xFFFF7D54), Color(0xFFFFB199)))
-            )
-        ) {
-            Column(modifier = Modifier.align(Alignment.BottomStart).padding(18.dp)) {
-                Text("Featured today", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(4.dp))
-                Text("Pick up where you left off", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
+            Icon(Icons.Filled.Search, contentDescription = null, tint = InkSecondary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Search novels", color = InkSecondary, fontSize = 16.sp)
         }
     }
 }
 
 @Composable
-private fun SectionHeader(title: String) {
+private fun Section(title: String, items: List<Novel>, emptyHint: String, onOpen: (Novel) -> Unit) {
     Text(
         text = title,
         fontSize = 19.sp,
@@ -114,36 +95,30 @@ private fun SectionHeader(title: String) {
         color = InkPrimary,
         modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 10.dp)
     )
-}
-
-@Composable
-private fun WideCard(card: ComicCard) {
-    Column(modifier = Modifier.width(140.dp)) {
-        Box(
-            modifier = Modifier
-                .width(140.dp)
-                .height(90.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(card.tint))
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(card.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = InkPrimary, maxLines = 1)
-        Text(card.subtitle, color = InkSecondary, fontSize = 12.sp, maxLines = 1)
+    if (items.isEmpty()) {
+        Text(emptyHint, color = InkSecondary, fontSize = 14.sp, modifier = Modifier.padding(start = 16.dp, bottom = 4.dp))
+    } else {
+        LazyRow(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(items, key = { it.id }) { n -> NovelMiniCard(n, onOpen) }
+        }
     }
 }
 
 @Composable
-private fun GridCard(card: ComicCard) {
-    Column {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(0.72f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(card.tint))
+private fun NovelMiniCard(n: Novel, onOpen: (Novel) -> Unit) {
+    Column(modifier = Modifier.width(120.dp).clickable { onOpen(n) }) {
+        NovelCover(
+            n.cover,
+            n.title,
+            modifier = Modifier.width(120.dp).height(160.dp).clip(RoundedCornerShape(12.dp))
         )
         Spacer(Modifier.height(6.dp))
-        Text(card.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = InkPrimary, maxLines = 1)
-        Text(card.subtitle, color = InkSecondary, fontSize = 12.sp, maxLines = 1)
+        Text(n.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = InkPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (n.author.isNotEmpty()) {
+            Text(n.author, color = InkSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

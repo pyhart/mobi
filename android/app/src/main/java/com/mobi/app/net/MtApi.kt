@@ -130,11 +130,20 @@ object MtApi {
         return parse(Mt.call(path, extra).body).optJSONArray("data") ?: JSONArray()
     }
 
-    /** Group/conversation profile: name, image, description, member count. */
+    /** Group/conversation profile: name, image, description, member count.
+     *  Verified live: this endpoint takes `id` (the conversation id), NOT `conversation_id`
+     *  (passing `conversation_id` returns "params error"). */
     fun conversationInfo(token: String?, conversationId: String): JSONObject {
-        val r = Mt.call("/api/feeds/getConversationInfo", auth(token) + mapOf("conversation_id" to conversationId))
+        val r = Mt.call("/api/feeds/getConversationInfo", auth(token) + mapOf("id" to conversationId))
         val j = parse(r.body)
         return j.optJSONObject("data") ?: j
+    }
+
+    /** Recently-read history for the home screen (server side). Rows carry content_id,
+     *  last_read_episode_title, read_episode_count, total_episode_count, read_percentage. */
+    fun readHistory(token: String?, page: Int = 0): JSONArray {
+        val r = Mt.call("/api/v2/mangatoon-api/contentReadHistory/getHistories", auth(token) + mapOf("page" to page.toString()))
+        return parse(r.body).optJSONArray("data") ?: JSONArray()
     }
 
     fun userInfo(token: String?, userId: String): JSONObject {

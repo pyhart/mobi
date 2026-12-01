@@ -72,6 +72,7 @@ fun NovelScreen(onBack: () -> Unit, onRead: () -> Unit, onSpeed: () -> Unit) {
         return
     }
     var saved by remember { mutableStateOf(Library.isSaved(ctx, novel.id)) }
+    var liked by remember { mutableStateOf(Library.isLiked(ctx, novel.id)) }
     var comments by remember { mutableStateOf<List<CommentItem>>(emptyList()) }
     var draft by remember { mutableStateOf("") }
     fun toast(m: String) = Toast.makeText(ctx, m, Toast.LENGTH_SHORT).show()
@@ -119,11 +120,12 @@ fun NovelScreen(onBack: () -> Unit, onRead: () -> Unit, onSpeed: () -> Unit) {
                         saved = Library.toggleSave(ctx, novel)
                         toast(if (saved) "Saved to library" else "Removed")
                     }
-                    ActionButton("Like", Icons.Filled.Favorite) {
+                    ActionButton(if (liked) "Liked" else "Like", Icons.Filled.Favorite) {
                         scope.launch {
                             val ok = withContext(Dispatchers.IO) {
                                 MtApi.like(Session.token(ctx), novel.id, novel.firstEpisodeId ?: "").optString("status") == "success"
                             }
+                            if (ok) { Library.addLiked(ctx, novel); liked = true }
                             toast(if (ok) "Liked" else "Could not like")
                         }
                     }
