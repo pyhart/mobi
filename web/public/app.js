@@ -1037,6 +1037,7 @@ function fmtTime(iso) { try { return new Date(iso).toLocaleTimeString(); } catch
 function renderAutograbStatus(s) {
   const el = $("#autograb-status"); if (!el) return;
   if (!s.enabled) { el.textContent = "off"; return; }
+  if (s.authError) { el.textContent = "on · signed out, re-login needed"; return; }
   let t = `on · ${s.strategy === "instant" ? "instant" : "last slot"}`;
   if (s.groups) t += ` · ${s.groups} groups`;
   if (s.watching) t += ` · watching ${s.watching}`;

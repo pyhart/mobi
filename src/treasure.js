@@ -45,6 +45,12 @@ async function boxTrigger(conversationId) {
 async function groupChatList() {
   const r = await call("/api/feeds/getGroupChatList", auth());
   const j = parseJson(r.body);
+  if (j && j.status === "error") {
+    runtime.authError = j.message || "not signed in";
+    if (!authWarned) { pushLog({ result: "auth-error", note: j.message || "please login first" }); authWarned = true; }
+    return [];
+  }
+  runtime.authError = null; authWarned = false;
   const out = [];
   (Array.isArray(j.data) ? j.data : []).forEach((sec) => {
     (Array.isArray(sec.list) ? sec.list : []).forEach((g) => out.push({ id: g.conversation_id, name: g.name }));
@@ -92,7 +98,8 @@ let state = Object.assign({}, defaults);
 const minIds = {};
 const handled = new Set();
 const watching = new Set();
-let runtime = { watchingCount: 0, scanning: false, scanStartedAt: 0, groups: 0 };
+let runtime = { watchingCount: 0, scanning: false, scanStartedAt: 0, groups: 0, authError: null };
+let authWarned = false;
 let loopTimer = null;
 const CONCURRENCY = 5;
 const TICK_MS = 3000;
@@ -237,6 +244,7 @@ function getStatus() {
     strategy: state.strategy,
     watching: runtime.watchingCount,
     groups: runtime.groups,
+    authError: runtime.authError || null,
     grabbedTotal: state.grabbedTotal || 0,
     lastGrab: state.lastGrab,
     log: state.log.slice(0, 10),
