@@ -157,6 +157,13 @@ object MtApi {
         return parse(r.body).optJSONArray("data") ?: JSONArray()
     }
 
+    /** My own followers. Rows carry is_mutual_following and, for mutuals, a DM conversation_id
+     *  (sc_*). That is the REST source for the private-chat list. */
+    fun myFollowers(token: String?): JSONArray {
+        val r = Mt.call("/api/relationship/followers", auth(token))
+        return parse(r.body).optJSONArray("data") ?: JSONArray()
+    }
+
     fun followsOf(token: String?, userId: String): JSONArray {
         val r = Mt.call("/api/relationship/follows", auth(token) + mapOf("user_id" to userId))
         return parse(r.body).optJSONArray("data") ?: JSONArray()

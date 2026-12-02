@@ -65,7 +65,6 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 private val tabs = listOf(
     Tab("home", "Home", Icons.Filled.Home),
     Tab("chats", "Chats", Icons.AutoMirrored.Filled.Chat),
-    Tab("grabber", "Grabber", Icons.Filled.CardGiftcard),
     Tab("profile", "Profile", Icons.Filled.Person)
 )
 

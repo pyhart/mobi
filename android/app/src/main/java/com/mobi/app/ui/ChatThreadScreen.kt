@@ -72,7 +72,6 @@ import coil.compose.AsyncImage
 import com.mobi.app.data.ChatMessage
 import com.mobi.app.data.ChatNav
 import com.mobi.app.data.RootDb
-import com.mobi.app.data.Sample
 import com.mobi.app.data.Session
 import com.mobi.app.media.VoicePlayer
 import com.mobi.app.media.VoiceRecorder
@@ -141,9 +140,10 @@ private fun restMessages(ctx: Context, convId: String): List<ChatMessage>? {
     }
 }
 
+// The device DB (root) carries the live thread; syncMessage over REST is a fixed ~22h-stale
+// window that will not include a message sent moments ago. Prefer the DB, fall back to REST.
 private fun loadThread(ctx: Context, id: String): List<ChatMessage>? =
-    if (Session.grabberEnabled(ctx)) RootDb.messages(ctx, id) ?: restMessages(ctx, id)
-    else restMessages(ctx, id)
+    RootDb.messages(ctx, id) ?: restMessages(ctx, id)
 
 @Composable
 fun ChatThreadScreen(onBack: () -> Unit, onOpenMembers: () -> Unit = {}, onOpenInfo: () -> Unit = {}) {
@@ -158,6 +158,10 @@ fun ChatThreadScreen(onBack: () -> Unit, onOpenMembers: () -> Unit = {}, onOpenI
     var reload by remember { mutableIntStateOf(0) }
     var showBoxDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ChatMessage?>(null) }
+    // Messages just sent, shown immediately so the bubble appears the instant you hit send. The
+    // reload that follows reads from the stale sync window, which will not contain them yet, so
+    // without this they would vanish from the UI. They are dropped once the real copy shows up.
+    var optimistic by remember(convId) { mutableStateOf<List<ChatMessage>>(emptyList()) }
     val listState = rememberLazyListState()
     fun toast(t: String) = Toast.makeText(ctx, t, Toast.LENGTH_SHORT).show()
     val token = Session.token(ctx)
@@ -172,7 +176,17 @@ fun ChatThreadScreen(onBack: () -> Unit, onOpenMembers: () -> Unit = {}, onOpenI
             msgs
         }
     }
-    val messages = live ?: Sample.thread(name)
+    val base = live ?: emptyList()
+    // Drop any optimistic bubble the real thread has now caught up with (matched by my own text).
+    LaunchedEffect(base) {
+        if (optimistic.isNotEmpty()) {
+            optimistic = optimistic.filter { o -> base.none { it.fromMe && it.text == o.text } }
+        }
+    }
+    val messages = remember(base, optimistic) {
+        (base + optimistic.filter { o -> base.none { it.fromMe && it.text == o.text } })
+            .distinctBy { it.id }
+    }
 
     // Keep the newest message in view as the thread grows or reloads.
     LaunchedEffect(messages.size) {
@@ -192,6 +206,16 @@ fun ChatThreadScreen(onBack: () -> Unit, onOpenMembers: () -> Unit = {}, onOpenI
         if (t.isEmpty() || convId.isNullOrEmpty()) return
         val r = replyTo
         draft = ""; replyTo = null
+        // Show the bubble right away (negative id keeps it distinct from any real message id).
+        optimistic = optimistic + ChatMessage(
+            id = -System.currentTimeMillis(),
+            fromMe = true,
+            author = "",
+            text = t,
+            time = hm.format(Date()),
+            boxId = null,
+            type = 2
+        )
         refreshAfter({ MtApi.sendText(token, convId, t, r) }, "Could not send")
     }
 

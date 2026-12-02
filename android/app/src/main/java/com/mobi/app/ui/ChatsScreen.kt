@@ -129,11 +129,43 @@ private fun restGroups(ctx: Context): List<ChatSummary>? {
     }
 }
 
+// getGroupChatList returns only groups, so the private list comes from mutual followers: every
+// follower whose is_mutual_following is true carries a DM conversation_id (sc_*). This is the
+// REST source for private chats; it has no unread count or last-message preview (only the
+// device DB does), so those stay zero/blank until the thread is opened.
+private fun restDms(ctx: Context): List<ChatSummary> {
+    return try {
+        val token = Session.token(ctx) ?: return emptyList()
+        val arr = MtApi.myFollowers(token)
+        val out = ArrayList<ChatSummary>()
+        for (i in 0 until arr.length()) {
+            val u = arr.optJSONObject(i) ?: continue
+            if (!u.optBoolean("is_mutual_following", false)) continue
+            val conv = firstNonEmpty(u, "conversation_id")
+            if (conv.isEmpty()) continue
+            out.add(
+                ChatSummary(
+                    conversationId = conv,
+                    name = firstNonEmpty(u, "nickname", "name", "username"),
+                    lastText = "",
+                    time = "",
+                    unread = 0,
+                    isGroup = false,
+                    kind = "dm",
+                    image = firstNonEmpty(u, "image_url", "avatar", "icon").ifEmpty { null }
+                )
+            )
+        }
+        out
+    } catch (e: Exception) {
+        emptyList()
+    }
+}
+
 @Composable
 fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
     val ctx = LocalContext.current
     var tab by remember { mutableStateOf(0) }
-    var userPicked by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
 
     // Poll every 10s so a chat with a new message rises to the top and unread counts update
@@ -146,31 +178,27 @@ fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
         }
     }
 
-    // REST by default (no root prompt). Only once the grabber is enabled do we read the
-    // on-device DB, which gives every conversation kind including private chats and notices.
+    // The on-device DB (root) is the one source with unread counts, last-message previews, private
+    // DMs and system notices, so use it whenever it has data. Without root we fall back to REST:
+    // getGroupChatList for groups plus mutual followers for private chats (no unread/preview there).
     val load by produceState<ChatLoad>(ChatLoad.Loading, tick) {
         value = withContext(Dispatchers.IO) {
-            val list = if (Session.grabberEnabled(ctx)) (RootDb.conversations(ctx) ?: restGroups(ctx))
-            else restGroups(ctx)
-            if (list == null) ChatLoad.NeedSignIn else ChatLoad.Data(list)
+            val fromDb = RootDb.conversations(ctx)
+            val list = if (!fromDb.isNullOrEmpty()) {
+                fromDb
+            } else {
+                val g = restGroups(ctx) ?: return@withContext ChatLoad.NeedSignIn
+                g + restDms(ctx)
+            }
+            ChatLoad.Data(list)
         }
     }
     val all = (load as? ChatLoad.Data)?.list
     val groups = all?.filter { it.kind == "group" } ?: emptyList()
     val privates = all?.filter { it.kind == "dm" } ?: emptyList()
     val notices = all?.filter { it.kind == "system" } ?: emptyList()
-
-    // Land on the first tab that has chats so the list is never hidden behind an empty tab.
-    LaunchedEffect(load) {
-        if (!userPicked && all != null) {
-            tab = when {
-                privates.isNotEmpty() -> 0
-                groups.isNotEmpty() -> 1
-                notices.isNotEmpty() -> 2
-                else -> 0
-            }
-        }
-    }
+    // Private is always the first tab and we never auto-jump away from it: the user asked for
+    // private chats to lead, even when the list is still filling in.
 
     fun matches(c: ChatSummary) =
         query.isBlank() || c.name.contains(query, true) || c.lastText.contains(query, true)
@@ -191,7 +219,7 @@ fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
         }
         SearchField(query = query, onChange = { query = it })
         Spacer(Modifier.height(10.dp))
-        Segmented(selected = tab, onSelect = { tab = it; userPicked = true })
+        Segmented(selected = tab, onSelect = { tab = it })
         Spacer(Modifier.height(4.dp))
 
         if (all == null) {
@@ -215,12 +243,7 @@ fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
             else -> {
                 val rows = (if (tab == 0) privates else groups).filter { matches(it) }
                 if (rows.isEmpty()) {
-                    val hint = when {
-                        tab == 0 && !Session.grabberEnabled(ctx) -> "Private chats sync once the Grabber is on"
-                        tab == 0 -> "No private chats yet"
-                        else -> "No group chats"
-                    }
-                    EmptyHint(hint)
+                    EmptyHint(if (tab == 0) "No private chats yet" else "No group chats")
                 } else {
                     LazyColumn {
                         items(rows, key = { it.conversationId }) { c ->
