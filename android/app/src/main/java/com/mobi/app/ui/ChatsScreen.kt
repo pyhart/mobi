@@ -177,7 +177,9 @@ fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(10000)
+            // 45s, not 10s: each tick hits getGroupChatList + followers, and MangaToon rate-limits
+            // the IP ("excessive request frequency, access restricted") when clients poll too hard.
+            delay(45000)
             tick++
         }
     }
