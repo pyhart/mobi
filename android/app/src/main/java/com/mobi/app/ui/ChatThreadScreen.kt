@@ -113,6 +113,11 @@ private fun restMessages(ctx: Context, convId: String): List<ChatMessage>? {
         val out = ArrayList<ChatMessage>()
         for (i in 0 until arr.length()) {
             val m = arr.optJSONObject(i) ?: continue
+            // syncMessage ignores conversation_id and returns the SAME global ~500-message window
+            // for every request (verified against the live API: a DM and a group both returned the
+            // identical feed). Keep only this conversation's messages, or every thread shows the
+            // same mix of other chats' messages.
+            if (m.optString("conversation_id", "") != convId) continue
             val sender = m.optString("from_user_id", m.optString("senderUid", ""))
             val created = m.optLong("created_at", m.optLong("createAt", 0L))
             val time = if (created > 0) hm.format(Date(created * 1000)) else ""

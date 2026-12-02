@@ -66,37 +66,56 @@ object RootDb {
         else -> "system"
     }
 
+    // DM conversation ids look like sc_<uidA>_<uidB>; the peer is whichever uid is not mine.
+    private fun dmPeerAvatar(convId: String, me: Long, users: Map<Long, String>): String {
+        val nums = Regex("\\d+").findAll(convId).mapNotNull { it.value.toLongOrNull() }.filter { it > 0 }.toList()
+        val peer = nums.firstOrNull { it != me } ?: return ""
+        return users[peer] ?: ""
+    }
+
     fun conversations(ctx: Context): List<ChatSummary>? {
         val db = open(ctx) ?: run { available = false; return null }
         available = true
         return try {
+            // Peer avatars for one-to-one chats: im_conversation.imageUrl is usually the group
+            // icon and may be blank for a DM, so fall back to the other user's avatar.
+            val userImg = HashMap<Long, String>()
+            db.rawQuery("SELECT userId, imageUrl FROM im_user", null).use { c ->
+                while (c.moveToNext()) userImg[c.getLong(0)] = c.getString(1) ?: ""
+            }
             val out = ArrayList<ChatSummary>()
             // Join the latest message so the preview is the real last line, not the group's
             // standing description. lastType=7 is a gift box; show a friendly label for it.
             db.rawQuery(
                 "SELECT c.id, c.type, c.title, c.unreadCount, c.date, " +
-                    "m.title AS lastText, m.type AS lastType, m.createAt AS lastAt " +
+                    "m.title AS lastText, m.type AS lastType, m.createAt AS lastAt, " +
+                    "c.imageUrl, c.belongsTo " +
                     "FROM im_conversation c " +
                     "LEFT JOIN im_message m ON m.conversationId = c.id AND m.messageId = c.latestMessageId " +
                     "ORDER BY c.date DESC",
                 null
             ).use { c ->
                 while (c.moveToNext()) {
+                    val convId = c.getString(0) ?: ""
                     val type = c.getInt(1)
                     val lastType = c.getInt(6)
                     val rawLast = c.getString(5) ?: ""
                     val last = if (lastType == 7) "Sent a gift box" else rawLast
                     val lastAt = c.getLong(7)
                     val convDate = c.getLong(4)
+                    val img = (c.getString(8) ?: "").ifBlank {
+                        if (type == 5) dmPeerAvatar(convId, c.getLong(9), userImg) else ""
+                    }
                     out.add(
                         ChatSummary(
-                            conversationId = c.getString(0) ?: "",
+                            conversationId = convId,
                             name = c.getString(2) ?: "",
                             lastText = last,
                             time = stamp(if (lastAt > 0) lastAt else convDate),
                             unread = c.getInt(3),
                             isGroup = type == 6,
-                            kind = kindOf(type)
+                            kind = kindOf(type),
+                            image = img.ifBlank { null }
                         )
                     )
                 }

@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
@@ -165,7 +166,10 @@ private fun restDms(ctx: Context): List<ChatSummary> {
 @Composable
 fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
     val ctx = LocalContext.current
-    var tab by remember { mutableStateOf(0) }
+    // rememberSaveable so the chosen segment survives opening a chat and pressing back: without
+    // it the screen recomposes fresh on return and snaps back to Private, which looked like back
+    // "redirecting to the private chat".
+    var tab by rememberSaveable { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
 
     // Poll every 10s so a chat with a new message rises to the top and unread counts update

@@ -1,5 +1,6 @@
 package com.mobi.app.ui
 
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mobi.app.data.GroupRank
+import com.mobi.app.data.GroupState
 import com.mobi.app.data.Session
 import com.mobi.app.data.UserCard
 import com.mobi.app.data.UserNav
@@ -53,6 +56,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+
+// Group membership as shown on the Join button. groupChatRank gives JOINED vs not; REQUESTED is
+// our own locally tracked state for approval-pending groups (see GroupState).
+private enum class Member { JOINED, REQUESTED, JOIN, FULL }
 
 internal fun userCardsFrom(arr: JSONArray): List<UserCard> {
     val out = ArrayList<UserCard>()
@@ -70,7 +77,7 @@ internal fun userCardsFrom(arr: JSONArray): List<UserCard> {
 
 @Composable
 fun DiscoverScreen(onBack: () -> Unit, onOpenUser: () -> Unit) {
-    var tab by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
 
     Column(modifier = Modifier.fillMaxSize().background(Color.White)) {
         Row(
@@ -109,7 +116,13 @@ private fun PeopleTab(onOpenUser: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<UserCard>>(emptyList()) }
     var searched by remember { mutableStateOf(false) }
+    // Default list (blank query): everyone across the groups the user is in. There is no global
+    // "all users" endpoint, so the people you can discover are the members of your common groups.
+    var people by remember { mutableStateOf<List<UserCard>?>(null) }
 
+    LaunchedEffect(Unit) {
+        people = withContext(Dispatchers.IO) { commonGroupPeople(ctx) }
+    }
     LaunchedEffect(query) {
         val q = query.trim()
         if (q.isEmpty()) { results = emptyList(); searched = false; return@LaunchedEffect }
@@ -118,16 +131,41 @@ private fun PeopleTab(onOpenUser: () -> Unit) {
         searched = true
     }
 
+    val open: (UserCard) -> Unit = { u -> UserNav.id = u.id; UserNav.name = u.name; onOpenUser() }
     SearchBox(query = query, hint = "Search people", onChange = { query = it })
     when {
-        !searched && query.isBlank() -> Hint("Find creators and users by name.")
-        searched && results.isEmpty() -> Hint("No people found.")
-        else -> LazyColumn {
-            items(results, key = { it.id }) { u ->
-                UserRow(u) { UserNav.id = u.id; UserNav.name = u.name; onOpenUser() }
-            }
+        query.isNotBlank() -> when {
+            !searched -> Hint("Searching...")
+            results.isEmpty() -> Hint("No people found.")
+            else -> LazyColumn { items(results, key = { it.id }) { u -> UserRow(u) { open(u) } } }
         }
+        people == null -> Hint("Loading people from your groups...")
+        people!!.isEmpty() -> Hint("Join a group to discover people, or search by name.")
+        else -> LazyColumn { items(people!!, key = { it.id }) { u -> UserRow(u) { open(u) } } }
     }
+}
+
+// Members across the groups the user has joined, deduped, excluding the user themselves. Capped
+// so a user in dozens of groups does not fan out into dozens of member calls on open.
+private fun commonGroupPeople(ctx: Context): List<UserCard> {
+    val token = Session.token(ctx)
+    val myId = Session.uid(ctx)
+    val rank = MtApi.groupRank(token)
+    val joined = ArrayList<String>()
+    for (i in 0 until rank.length()) {
+        val g = rank.optJSONObject(i) ?: continue
+        if (!g.optBoolean("is_joined", false)) continue
+        val id = (g.opt("group_id") ?: g.opt("conversation_id") ?: "").toString()
+        if (id.isNotEmpty() && id != "null") joined.add(id)
+    }
+    val seen = LinkedHashMap<String, UserCard>()
+    for (gid in joined.take(8)) {
+        for (u in userCardsFrom(MtApi.participants(token, gid, 0))) {
+            if (u.id != myId) seen.putIfAbsent(u.id, u)
+        }
+        if (seen.size >= 200) break
+    }
+    return seen.values.toList()
 }
 
 @Composable
@@ -167,11 +205,32 @@ private fun GroupsTab() {
         list.isEmpty() -> Hint("No groups to show.")
         else -> LazyColumn {
             items(list, key = { it.id }) { g ->
-                var joined by remember(g.id) { mutableStateOf(g.joined) }
-                GroupRow(g, joined) {
+                var state by remember(g.id) {
+                    mutableStateOf(
+                        when {
+                            g.joined -> Member.JOINED
+                            g.full -> Member.FULL
+                            GroupState.isRequested(ctx, g.id) -> Member.REQUESTED
+                            else -> Member.JOIN
+                        }
+                    )
+                }
+                GroupRow(g, state) {
+                    state = Member.REQUESTED // immediate feedback; corrected below once confirmed
                     scope.launch {
-                        val ok = withContext(Dispatchers.IO) { MtApi.joinGroup(Session.token(ctx), g.id) }
-                        if (ok) { joined = true; toast("Joined ${g.name}") } else toast("Could not join")
+                        val token = Session.token(ctx)
+                        val ok = withContext(Dispatchers.IO) { MtApi.joinGroup(token, g.id) }
+                        if (!ok) { state = Member.JOIN; toast("Could not join"); return@launch }
+                        // Open groups join right away; approval groups stay pending. is_join on the
+                        // conversation is the authoritative "am I a member now" answer.
+                        val member = withContext(Dispatchers.IO) {
+                            MtApi.conversationInfo(token, g.id).optBoolean("is_join", false)
+                        }
+                        if (member) {
+                            GroupState.clearRequested(ctx, g.id); state = Member.JOINED; toast("Joined")
+                        } else {
+                            GroupState.addRequested(ctx, g.id); state = Member.REQUESTED; toast("Request sent")
+                        }
                     }
                 }
             }
@@ -206,7 +265,7 @@ private fun UserRow(u: UserCard, onClick: () -> Unit) {
 }
 
 @Composable
-private fun GroupRow(g: GroupRank, joined: Boolean, onJoin: () -> Unit) {
+private fun GroupRow(g: GroupRank, state: Member, onJoin: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text("${g.rank}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = InkSecondary, modifier = Modifier.width(26.dp))
         AvatarImg(name = g.name, image = g.image, size = 46.dp)
@@ -215,14 +274,20 @@ private fun GroupRow(g: GroupRank, joined: Boolean, onJoin: () -> Unit) {
             Text(g.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = InkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${g.members} members", color = InkSecondary, fontSize = 13.sp)
         }
-        val label = if (joined) "Joined" else if (g.full) "Full" else "Join"
-        val canJoin = !joined && !g.full
+        val label = when (state) {
+            Member.JOINED -> "Joined"
+            Member.REQUESTED -> "Requested"
+            Member.FULL -> "Full"
+            Member.JOIN -> "Join"
+        }
+        // Only "Join" is actionable; members and pending requests show a flat, non-tappable chip.
+        val actionable = state == Member.JOIN
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = if (canJoin) WaGreen else Color(0xFFE0E4E8),
-            modifier = if (canJoin) Modifier.clickable { onJoin() } else Modifier
+            color = if (actionable) WaGreen else Color(0xFFE0E4E8),
+            modifier = if (actionable) Modifier.clickable { onJoin() } else Modifier
         ) {
-            Text(label, color = if (canJoin) Color.White else InkSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            Text(label, color = if (actionable) Color.White else InkSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
     }
 }
