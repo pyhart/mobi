@@ -145,10 +145,13 @@ private fun restMessages(ctx: Context, convId: String): List<ChatMessage>? {
     }
 }
 
-// The device DB (root) carries the live thread; syncMessage over REST is a fixed ~22h-stale
-// window that will not include a message sent moments ago. Prefer the DB, fall back to REST.
+// Root (the device DB, full per-conversation history) is used only when the grabber is on; that is
+// the one path that spawns su. Otherwise the thread loads over REST with no superuser prompt. REST
+// only exposes the global sync window, so a quiet conversation may show few or no past messages
+// until the grabber is enabled.
 private fun loadThread(ctx: Context, id: String): List<ChatMessage>? =
-    RootDb.messages(ctx, id) ?: restMessages(ctx, id)
+    if (Session.grabberEnabled(ctx)) RootDb.messages(ctx, id) ?: restMessages(ctx, id)
+    else restMessages(ctx, id)
 
 @Composable
 fun ChatThreadScreen(onBack: () -> Unit, onOpenMembers: () -> Unit = {}, onOpenInfo: () -> Unit = {}) {

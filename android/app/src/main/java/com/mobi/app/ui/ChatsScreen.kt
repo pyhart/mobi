@@ -182,19 +182,23 @@ fun ChatsScreen(onOpenChat: () -> Unit, onDiscover: () -> Unit = {}) {
         }
     }
 
-    // The on-device DB (root) is the one source with unread counts, last-message previews, private
-    // DMs and system notices, so use it whenever it has data. Without root we fall back to REST:
-    // getGroupChatList for groups plus mutual followers for private chats (no unread/preview there).
+    // Root (the on-device DB) is opt-in via the grabber. Until it is turned on the app never spawns
+    // su, so the chat list loads over REST with no superuser prompt: getGroupChatList for groups
+    // plus mutual followers for private chats. The device DB only adds unread counts, last-message
+    // previews and the complete private list (including non-mutual conversations) once enabled.
     val load by produceState<ChatLoad>(ChatLoad.Loading, tick) {
         value = withContext(Dispatchers.IO) {
-            val fromDb = RootDb.conversations(ctx)
-            val list = if (!fromDb.isNullOrEmpty()) {
-                fromDb
-            } else {
-                val g = restGroups(ctx) ?: return@withContext ChatLoad.NeedSignIn
-                g + restDms(ctx)
+            val fromDb = if (Session.grabberEnabled(ctx)) RootDb.conversations(ctx) else null
+            if (!fromDb.isNullOrEmpty()) return@withContext ChatLoad.Data(fromDb)
+            val g = restGroups(ctx)
+            when {
+                g != null -> ChatLoad.Data(g + restDms(ctx))
+                // Not logged in: ask the user to sign in.
+                Session.token(ctx).isNullOrEmpty() -> ChatLoad.NeedSignIn
+                // Logged in but the list call failed (server lag right after login): stay on the
+                // loading state and let the 10s poll retry, rather than flashing a scary error.
+                else -> ChatLoad.Loading
             }
-            ChatLoad.Data(list)
         }
     }
     val all = (load as? ChatLoad.Data)?.list
